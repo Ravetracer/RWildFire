@@ -48,6 +48,11 @@ RAYON_NUM_THREADS=8 cargo test -j 8 --workspace -- --test-threads=8
 cargo clippy -j 8 -p rwf-app --no-deps -- -A clippy::approx_constant -A clippy::eq_op
 ```
 
+- The owner's machine has no ALSA headers (`libasound2-dev`) and system packages cannot be
+  installed there, so `rwf-app` does not build with the host cargo (`rwf-core`, `rwf-gpu`,
+  `rwf-cli` do). Build it in Docker instead: `tools/dcargo.sh build -p rwf-app -p rwf-cli` (any
+  cargo command; release image `tools/release/linux.Dockerfile`, output in
+  `target/docker-dev`, binaries run on the host; no GPU inside the container).
 - `cargo clippy` on `rwf-core` reports deny-level lints in ported variation code
   (`approx_constant`, `eq_op`); allow them as above, do not "fix" ported constants.
 - **Never run plain `cargo fmt`**: most of the code is not rustfmt-formatted and it would rewrite
