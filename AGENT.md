@@ -66,23 +66,31 @@ cargo clippy -j 8 -p rwf-app --no-deps -- -A clippy::approx_constant -A clippy::
 python3 tools/release/release.py              # tag v<version>, push: GitHub Actions publishes
 python3 tools/release/release.py --local      # build here, upload with gh (fallback)
 python3 tools/release/package.py --jobs 8     # only build dist/RWildFire-<ver>-{linux,windows}-x86_64.zip
+python3 tools/release/package.py --only macos --arch arm64   # macOS zip, on a Mac only
 python3 tools/build_manual.py                 # only the manual PDF
 ```
 
 - Steps for a release: bump the version in all `Cargo.toml` files, update the manual, commit,
   push, then `release.py`. It refuses with uncommitted changes, an unpushed branch, an existing
-  tag or mismatching crate versions. `.github/workflows/release.yml` (tag `v*`) builds both
-  archives with `package.py` on `ubuntu-24.04` and creates the release with
-  `tools/release/notes.md` (`{version}` is replaced) plus generated notes.
+  tag or mismatching crate versions. `.github/workflows/release.yml` (tag `v*`) builds the
+  manual once, the Linux and Windows archives with `package.py` on `ubuntu-24.04` and the macOS
+  archives (arm64 native, x86_64 cross-compiled) on `macos-latest`, then creates the release
+  with `tools/release/notes.md` (`{version}` is replaced) plus generated notes. "Run workflow"
+  without a tag only builds the archives as run artifacts (use it to test the workflow).
+  `release.py --local` cannot build the macOS archives.
 - Linux: an AppImage (`tools/release/AppRun`, `rwildfire.desktop`, icon; OIDN in `usr/lib` via
   `RWF_OIDN_DIR`, manual in `usr/share/doc/rwildfire`) built by appimagetool 1.9.0 (pinned
   SHA-256, cached in `target/release-tools`). `AppImage cli …` runs `rwf-cli`. The binaries are
   built in Docker (`tools/release/linux.Dockerfile`, Debian 12) and need glibc 2.35+.
+- macOS: `RWildFire.app` (`tools/release/Info.plist`, icon via `sips`/`iconutil`, OIDN in
+  `Contents/Frameworks`, manual in `Contents/Resources`), deployment target 11.0, ad hoc signed
+  (not notarized: users remove the quarantine flag, see the README in the zip), zipped with
+  `ditto` to keep the library symlinks. Settings live in `~/.config/rwildfire` there too.
 - Windows: cross-compiled with mingw-w64 (`x86_64-pc-windows-gnu`, `+crt-static`), only system
   DLLs; `crates/rwf-app/build.rs` embeds `assets/icon.ico`; release builds use the GUI subsystem.
   OIDN DLLs next to the exe.
-- Both zips contain the manual PDF, `README.txt` (written by `package.py`), LICENSE, COPYING,
-  NOTICE and the OIDN license.
+- All zips contain the manual PDF (macOS: inside the app), `README.txt` (written by `package.py`),
+  LICENSE, COPYING, NOTICE and the OIDN license.
 - Pushing changes to `.github/workflows/` over HTTPS is rejected (the gh token lacks the
   `workflow` scope): push those via `git@github.com:Ravetracer/RWildFire.git`.
 - Test the Windows build with Wine in a **separate prefix** (`WINEPREFIX=<scratch dir>`): the

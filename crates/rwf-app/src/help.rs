@@ -327,14 +327,17 @@ The AI denoiser uses Intel Open Image Denoise (Apache License 2.0).
 }
 
 /// Opens the user manual PDF (`RWildFire-Manual-*.pdf`) with the system's PDF viewer. Searched
-/// next to the executable, inside an AppImage (`usr/share/doc/rwildfire`), next to the AppImage
-/// file and, for development builds, in the source tree's `docs/manual/build`.
+/// next to the executable, inside an AppImage (`usr/share/doc/rwildfire`) or a macOS app bundle
+/// (`Contents/Resources`), next to the AppImage file and, for development builds, in the source
+/// tree's `docs/manual/build`.
 pub fn open_user_manual() -> Result<std::path::PathBuf, String> {
     use std::path::PathBuf;
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
     let mut dirs: Vec<PathBuf> = exe_dir.iter().cloned().collect();
     if let Some(d) = &exe_dir {
         dirs.extend(d.parent().map(|usr| usr.join("share").join("doc").join("rwildfire")));
+        // macOS app bundle: Contents/MacOS/rwf-app -> Contents/Resources
+        dirs.extend(d.parent().map(|contents| contents.join("Resources")));
         // target/<profile>/rwf-app -> docs/manual/build
         dirs.extend(d.ancestors().nth(2).map(|root| root.join("docs").join("manual").join("build")));
     }

@@ -1,7 +1,7 @@
 # Preferences
 
 **Edit › Preferences…** opens the settings that stay between sessions. Every change is saved at
-once into the preferences file (`~/.config/rwildfire/preferences.txt` on Linux,
+once into the preferences file (`~/.config/rwildfire/preferences.txt` on Linux and macOS,
 `%APPDATA%\rwildfire\preferences.txt` on Windows); there is no OK button.
 
 ![Preferences: denoiser, editor and new flames](images/prefs-1.png){: .half}

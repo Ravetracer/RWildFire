@@ -88,9 +88,23 @@ impl VideoFormat {
     }
 }
 
+/// The `ffmpeg` executable: the one in `PATH`; on macOS also Homebrew's and MacPorts' folders,
+/// which apps started from the Finder do not have in their `PATH`.
+fn ffmpeg_program() -> &'static Path {
+    static PROGRAM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    PROGRAM.get_or_init(|| {
+        let works = |p: &str| Command::new(p).arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+        let mut candidates = vec!["ffmpeg"];
+        if cfg!(target_os = "macos") {
+            candidates.extend(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/local/bin/ffmpeg"]);
+        }
+        PathBuf::from(candidates.iter().copied().find(|p| works(p)).unwrap_or("ffmpeg"))
+    })
+}
+
 /// True if an `ffmpeg` executable is available.
 pub fn ffmpeg_available() -> bool {
-    Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    Command::new(ffmpeg_program()).arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
 pub enum VideoSink {
@@ -130,7 +144,7 @@ impl VideoSink {
         };
         // H.264/VP9 with yuv420p need even dimensions.
         let size = format!("{w}x{h}");
-        let mut cmd = Command::new("ffmpeg");
+        let mut cmd = Command::new(ffmpeg_program());
         cmd.args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &size, "-r", &format!("{fps}"), "-i", "-"]);
         if let Some((sound, start)) = audio {
             cmd.args(["-ss", &format!("{:.3}", start.max(0.0))]).arg("-i").arg(sound);

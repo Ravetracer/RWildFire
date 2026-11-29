@@ -6,22 +6,32 @@
 
     dist/RWildFire-<version>-linux-x86_64.zip     RWildFire-<version>-x86_64.AppImage + manual
     dist/RWildFire-<version>-windows-x86_64.zip   rwf-app.exe, rwf-cli.exe, DLLs + manual
+    dist/RWildFire-<version>-macos-arm64.zip      RWildFire.app (Apple silicon)
+    dist/RWildFire-<version>-macos-x86_64.zip     RWildFire.app (Intel Macs)
 
-Both hold the user manual PDF, a README and the license files. Linux users unpack and start
-the AppImage (the editor; "cli" as first argument runs the command line program), Windows
-users unpack and start rwf-app.exe. Intel Open Image Denoise (the AI denoiser) is included.
+All hold the user manual PDF (inside the app bundle on macOS), a README and the license files.
+Linux users unpack and start the AppImage (the editor; "cli" as first argument runs the command
+line program), Windows users unpack and start rwf-app.exe, macOS users move RWildFire.app to
+the Applications folder. Intel Open Image Denoise (the AI denoiser) is included.
 
-    python3 tools/release/package.py                  # both platforms
+    python3 tools/release/package.py                  # Linux and Windows (on Linux)
     python3 tools/release/package.py --only linux     # one platform
+    python3 tools/release/package.py --only macos --arch arm64   # on a Mac only
+    python3 tools/release/package.py --manual RWildFire-Manual-1.4.0.pdf   # use a built manual
     python3 tools/release/package.py --jobs 8         # build jobs (default: half the cores)
 
-Requirements on the build machine (Linux):
+Requirements on the build machine for Linux and Windows (Linux):
 - Docker: the Linux binaries are built in Debian 12 (tools/release/linux.Dockerfile), so they
   need glibc 2.35 or newer instead of the build machine's.
 - The Rust target x86_64-pc-windows-gnu and mingw-w64 (x86_64-w64-mingw32-gcc, -windres).
 - What tools/build_manual.py needs (the manual is rebuilt for the current version).
 - Internet access for the OIDN download (tools/fetch_oidn.py) and appimagetool (both SHA-256
   checked; appimagetool is cached in target/release-tools).
+
+Requirements for macOS (a Mac with Xcode command line tools): the Rust target of the
+architecture (aarch64-apple-darwin or x86_64-apple-darwin; either builds on both kinds of Mac),
+sips, iconutil, codesign and ditto (part of macOS). The app is not signed by Apple, only ad hoc
+(Apple silicon runs only signed code); users remove the quarantine flag once (see README).
 """
 
 import argparse
@@ -32,6 +42,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -40,6 +51,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "dist"
 IMAGE = "rwildfire-linux-build"
 WIN_TARGET = "x86_64-pc-windows-gnu"
+MAC_TARGETS = {"arm64": "aarch64-apple-darwin", "x86_64": "x86_64-apple-darwin"}
 APPIMAGETOOL = (
     "https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage",
     "46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1",
@@ -83,6 +95,14 @@ def build_windows(jobs: int) -> Path:
     return ROOT / "target" / WIN_TARGET / "release"
 
 
+def build_macos(jobs: int, arch: str) -> Path:
+    target = MAC_TARGETS[arch]
+    env = dict(os.environ)
+    env.setdefault("MACOSX_DEPLOYMENT_TARGET", "11.0")
+    run(["cargo", "build", "--release", "--locked", "-j", str(jobs), "--target", target, "-p", "rwf-app", "-p", "rwf-cli"], cwd=ROOT, env=env)
+    return ROOT / "target" / target / "release"
+
+
 def readme(plat: str, ver: str) -> str:
     if plat == "linux":
         start = f"""Start
@@ -100,6 +120,30 @@ xdg-desktop-portal for the file dialogs (standard on GNOME, KDE, Xfce and most o
 The AppImage contains the editor, the command line program and the AI denoiser (Intel Open
 Image Denoise)."""
         cli = f"./RWildFire-{ver}-x86_64.AppImage cli"
+    elif plat == "macos":
+        start = """Start
+-----
+Unpack the archive and move RWildFire.app to the Applications folder.
+
+The app is not signed by Apple (no paid developer account), so macOS puts it in quarantine and
+refuses to open it ("RWildFire is damaged" or "cannot be opened"). Remove the quarantine flag
+once in the Terminal:
+
+  xattr -dr com.apple.quarantine /Applications/RWildFire.app
+
+If macOS still refuses, sign it locally (ad hoc) and try again:
+
+  codesign --force --deep --sign - /Applications/RWildFire.app
+
+Then start RWildFire from the Applications folder.
+
+Requirements: macOS 11 (Big Sur) or newer. RWildFire-<version>-macos-arm64.zip is for Apple
+silicon (M1 and later), RWildFire-<version>-macos-x86_64.zip for Intel Macs. Rendering uses
+the GPU through Metal.
+
+The app contains the editor, the command line program, the AI denoiser (Intel Open Image
+Denoise, in Contents/Frameworks) and the user manual (Help > User manual (PDF))."""
+        cli = "rwf-cli"
     else:
         start = """Start
 -----
@@ -115,10 +159,24 @@ Requirements: Windows 10 or 11 (64 bit) and a graphics card with DirectX 12 or V
 The AI denoiser (Intel Open Image Denoise) is in the OpenImageDenoise*.dll and tbb12.dll files
 next to the program. Keep them in the same folder as rwf-app.exe."""
         cli = "rwf-cli.exe"
+    manual = f"RWildFire-Manual-{ver}.pdf    the user manual (also: Help > User manual (PDF) in the app)\n"
     if plat == "linux":
         contents = f"RWildFire-{ver}-x86_64.AppImage   the editor; with \"cli\" as first argument the command line program"
+    elif plat == "macos":
+        contents = "RWildFire.app                 the editor; Contents/MacOS/rwf-cli is the command line program"
+        manual = ""
     else:
         contents = "rwf-app.exe                   the editor\nrwf-cli.exe                   the command line program (rendering, batches, scripts, ...)"
+    cli_link = ""
+    if plat == "macos":
+        cli_link = """The command line program is /Applications/RWildFire.app/Contents/MacOS/rwf-cli. Link it
+onto your path once:
+
+  sudo ln -s /Applications/RWildFire.app/Contents/MacOS/rwf-cli /usr/local/bin/rwf-cli
+
+"""
+    brew = "\nWith Homebrew (https://brew.sh): brew install ffmpeg" if plat == "macos" else ""
+    config = {"linux": "~/.config/rwildfire", "macos": "~/.config/rwildfire", "windows": "%APPDATA%\\rwildfire"}[plat]
     return f"""RWildFire {ver}
 {'=' * (10 + len(ver))}
 
@@ -130,22 +188,21 @@ to Rust with GPU rendering.
 Contents
 --------
 {contents}
-RWildFire-Manual-{ver}.pdf    the user manual (also: Help > User manual (PDF) in the app)
-LICENSE, COPYING, NOTICE      license (LGPL 3.0 or later) and third-party notices
+{manual}LICENSE, COPYING, NOTICE      license (LGPL 3.0 or later) and third-party notices
 oidn-license/                 license of Intel Open Image Denoise (Apache 2.0)
 
 Optional: video export
 ----------------------
 MP4, MOV and WebM videos are written by ffmpeg (https://ffmpeg.org). Install it and make sure
-it is in the PATH; without it, animations can still be saved as PNG frames.
+it is in the PATH; without it, animations can still be saved as PNG frames.{brew}
 
 Command line
 ------------
-Run {cli} without arguments for a summary of its commands; the manual describes them.
+{cli_link}Run {cli} without arguments for a summary of its commands; the manual describes them.
 
 Settings
 --------
-Preferences, your gradients and scripts are stored in {'~/.config/rwildfire' if plat == 'linux' else '%APPDATA%\\rwildfire'}.
+Preferences, your gradients and scripts are stored in {config}.
 """
 
 
@@ -192,6 +249,58 @@ def build_appimage(bin_dir: Path, ver: str, manual: Path, out: Path) -> Path:
     return image
 
 
+def icns(png: Path, dest: Path) -> None:
+    """macOS icon from the 256 px PNG (sips and iconutil)."""
+    with tempfile.TemporaryDirectory() as t:
+        iconset = Path(t) / "RWildFire.iconset"
+        iconset.mkdir()
+        for size in (16, 32, 64, 128, 256):
+            for scale in (1, 2):
+                px = size * scale
+                if px > 256:
+                    continue
+                suffix = "" if scale == 1 else "@2x"
+                run(["sips", "-z", str(px), str(px), str(png), "--out", str(iconset / f"icon_{size}x{size}{suffix}.png")], stdout=subprocess.DEVNULL)
+        run(["iconutil", "-c", "icns", str(iconset), "-o", str(dest)])
+
+
+def package_macos(bin_dir: Path, ver: str, manual: Path, arch: str) -> Path:
+    """RWildFire.app: programs in Contents/MacOS, OIDN in Contents/Frameworks, icon and manual in
+    Contents/Resources; ad hoc signed and zipped with ditto (keeps the library symlinks the
+    signature covers). README, licenses and the OIDN license next to the app."""
+    name = f"RWildFire-{ver}-macos-{arch}"
+    stage = DIST / name
+    if stage.exists():
+        shutil.rmtree(stage)
+    contents = stage / "RWildFire.app" / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    for b in ("rwf-app", "rwf-cli"):
+        shutil.copy2(bin_dir / b, contents / "MacOS" / b)
+    oidn = DIST / f"oidn-macos-{arch}"
+    if oidn.exists():
+        shutil.rmtree(oidn)
+    run([sys.executable, str(ROOT / "tools/fetch_oidn.py"), "--platform", f"macos-{arch}", "--dest", str(oidn)])
+    shutil.copytree(oidn / "lib", contents / "Frameworks", symlinks=True)
+    shutil.copytree(oidn / "oidn-license", stage / "oidn-license")
+    shutil.rmtree(oidn)
+    res = contents / "Resources"
+    res.mkdir()
+    shutil.copy2(manual, res / manual.name)
+    icns(ROOT / "crates/rwf-app/assets/icon.png", res / "RWildFire.icns")
+    (contents / "Info.plist").write_text((ROOT / "tools/release/Info.plist").read_text().replace("@VERSION@", ver))
+    (contents / "PkgInfo").write_text("APPL????")
+    # Ad hoc signature: Apple silicon runs only signed code (no developer identity needed).
+    run(["codesign", "--force", "--deep", "--sign", "-", str(stage / "RWildFire.app")])
+    for f in ("LICENSE", "COPYING", "NOTICE"):
+        shutil.copy2(ROOT / f, stage / f)
+    (stage / "README.txt").write_text(readme("macos", ver), encoding="utf-8")
+    archive = DIST / f"{name}.zip"
+    archive.unlink(missing_ok=True)
+    run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(stage), str(archive)])
+    print(f"{archive} ({archive.stat().st_size / 1e6:.0f} MB)")
+    return archive
+
+
 def package(plat: str, bin_dir: Path, ver: str, manual: Path) -> Path:
     name = f"RWildFire-{ver}-{plat}-x86_64"
     stage = DIST / name
@@ -228,18 +337,30 @@ def package(plat: str, bin_dir: Path, ver: str, manual: Path) -> Path:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--only", choices=["linux", "windows"])
+    ap.add_argument("--only", choices=["linux", "windows", "macos"])
+    ap.add_argument("--arch", choices=sorted(MAC_TARGETS), help="macOS architecture (default: this Mac's)")
+    ap.add_argument("--manual", type=Path, help="an already built manual PDF (default: build it with tools/build_manual.py)")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     args = ap.parse_args()
     ver = version()
+    if args.only == "macos" and sys.platform != "darwin":
+        sys.exit("the macOS package can only be built on a Mac")
     DIST.mkdir(exist_ok=True)
-    run([sys.executable, str(ROOT / "tools/build_manual.py")])
-    manual = ROOT / "docs" / "manual" / "build" / f"RWildFire-Manual-{ver}.pdf"
+    if args.manual:
+        manual = args.manual.resolve()
+    else:
+        run([sys.executable, str(ROOT / "tools/build_manual.py")])
+        manual = ROOT / "docs" / "manual" / "build" / f"RWildFire-Manual-{ver}.pdf"
+    if not manual.is_file():
+        sys.exit(f"manual not found: {manual}")
     out = []
     if args.only in (None, "linux"):
         out.append(package("linux", build_linux(args.jobs), ver, manual))
     if args.only in (None, "windows"):
         out.append(package("windows", build_windows(args.jobs), ver, manual))
+    if args.only == "macos":
+        arch = args.arch or ("arm64" if os.uname().machine in ("arm64", "aarch64") else "x86_64")
+        out.append(package_macos(build_macos(args.jobs, arch), ver, manual, arch))
     print("\n".join(str(p) for p in out))
 
 

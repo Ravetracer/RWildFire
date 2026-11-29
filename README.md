@@ -18,11 +18,12 @@ cargo run --release -p rwf-cli -- script spiral.lua -i in.flame -o out.flame --p
 ## Downloads and releases
 
 Ready-to-run builds are on the [releases page](https://github.com/Ravetracer/RWildFire/releases):
-a Linux AppImage and a Windows zip, each with the user manual. To publish a release, bump the
+a Linux AppImage, a Windows zip and macOS apps (Apple silicon and Intel), each with the user manual. To publish a release, bump the
 version in all `Cargo.toml` files, commit and push, then run `python3 tools/release/release.py`:
 it tags the version and GitHub Actions (`.github/workflows/release.yml`) builds and uploads the
-archives. `python3 tools/release/package.py` builds the same archives locally into `dist/`
-(needs Docker, mingw-w64 and the manual's tools).
+archives. `python3 tools/release/package.py` builds the Linux and Windows archives locally into
+`dist/` (needs Docker, mingw-w64 and the manual's tools); the macOS archives need a Mac
+(`--only macos --arch arm64|x86_64`).
 
 ## User manual
 

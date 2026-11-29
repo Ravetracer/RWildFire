@@ -1,7 +1,11 @@
-# Builds the release archives and publishes them as a GitHub release.
+# Builds the release archives (Linux, Windows, macOS arm64 and x86_64) and publishes them as a
+# GitHub release.
 #
-# Triggered by pushing a tag v<version> (tools/release/release.py does that), or by hand
-# ("Run workflow") for an existing tag. The tag must match the version in Cargo.toml.
+# - Pushing a tag v<version> (tools/release/release.py does that) builds and publishes that
+#   release. The tag must match the version in Cargo.toml.
+# - Running the workflow by hand (Actions > Release > Run workflow) with an existing tag builds
+#   and publishes that tag; without a tag it only builds the archives of the selected branch and
+#   attaches them to the run as artifacts.
 name: Release
 
 on:
@@ -10,57 +14,167 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to build and publish, e.g. v1.1.0"
-        required: true
+        description: "Existing tag to build and publish, e.g. v1.4.0 (empty: only build, no release)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
 
 env:
   RUST_VERSION: "1.98.1"
+  CARGO_TERM_COLOR: always
 
 jobs:
-  release:
+  version:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      ref: ${{ steps.v.outputs.ref }}
+      version: ${{ steps.v.outputs.version }}
     steps:
       - name: Tag
         id: tag
-        run: echo "tag=${{ github.event.inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+        run: |
+          tag="${{ github.event.inputs.tag }}"
+          if [ -z "$tag" ] && [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "ref=${tag:-$GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v5
         with:
-          ref: ${{ steps.tag.outputs.tag }}
+          ref: ${{ steps.tag.outputs.ref }}
 
       - name: Check the version
-        id: version
+        id: v
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          if [ "v$version" != "${{ steps.tag.outputs.tag }}" ]; then
-            echo "::error::tag ${{ steps.tag.outputs.tag }} does not match the version $version in Cargo.toml"
+          tag="${{ steps.tag.outputs.tag }}"
+          if [ -n "$tag" ] && [ "v$version" != "$tag" ]; then
+            echo "::error::tag $tag does not match the version $version in Cargo.toml"
             exit 1
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  manual:
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+
+      - name: Build the PDF manual
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils python3-markdown fonts-dejavu-core
+          # The manual's font; DejaVu is the fallback.
+          sudo apt-get install -y --no-install-recommends fonts-inter || echo "fonts-inter not available"
+          google-chrome --version
+          python3 tools/build_manual.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: manual
+          path: docs/manual/build/RWildFire-Manual-${{ needs.version.outputs.version }}.pdf
+
+  linux-windows:
+    needs: [version, manual]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.version.outputs.ref }}
 
       - name: Build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mingw-w64 poppler-utils python3-markdown fonts-dejavu-core desktop-file-utils
-          # The manual's font; DejaVu is the fallback.
-          sudo apt-get install -y --no-install-recommends fonts-inter || echo "fonts-inter not available"
+          sudo apt-get install -y --no-install-recommends mingw-w64 desktop-file-utils
           rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-pc-windows-gnu
           rustup default "$RUST_VERSION"
-          google-chrome --version
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: manual
+          path: manual
 
       - name: Build the archives
-        run: python3 tools/release/package.py --jobs "$(nproc)"
+        run: python3 tools/release/package.py --manual manual/RWildFire-Manual-${{ needs.version.outputs.version }}.pdf --jobs "$(nproc)"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: archives-linux-windows
+          path: dist/*.zip
+
+  macos:
+    needs: [version, manual]
+    # Apple silicon runner; the x86_64 build is cross-compiled on it.
+    runs-on: macos-latest
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch: arm64
+          - target: x86_64-apple-darwin
+            arch: x86_64
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: ${{ matrix.target }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: manual
+          path: manual
+
+      - name: Build the archive (unsigned app, ad hoc signature)
+        run: python3 tools/release/package.py --only macos --arch ${{ matrix.arch }} --manual manual/RWildFire-Manual-${{ needs.version.outputs.version }}.pdf --jobs "$(sysctl -n hw.ncpu)"
+
+      - name: Smoke test (native architecture only)
+        if: matrix.arch == 'arm64'
+        run: |
+          app="dist/RWildFire-${{ needs.version.outputs.version }}-macos-arm64/RWildFire.app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/rwf-cli" variations > /dev/null
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: archives-macos-${{ matrix.arch }}
+          path: dist/*.zip
+
+  release:
+    if: needs.version.outputs.tag != ''
+    needs: [version, linux-windows, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: archives-*
+          path: dist
+          merge-multiple: true
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.tag.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
+          ls -la dist
           sed "s/{version}/$VERSION/g" tools/release/notes.md > notes.md
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" dist/*.zip --clobber

@@ -55,11 +55,11 @@ What is different:
 
 | Component | Requirement |
 |-----------|-------------|
-| Operating system | Linux (x86-64, glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and later) or Windows 10/11 (64 bit) |
-| Graphics | A GPU with Vulkan (Linux, Windows) or DirectX 12 (Windows) support. Without one, RWildFire uses its CPU renderer, which works but is much slower. |
+| Operating system | Linux (x86-64, glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and later), Windows 10/11 (64 bit) or macOS 11 or newer (Apple silicon or Intel) |
+| Graphics | A GPU with Vulkan (Linux, Windows), DirectX 12 (Windows) or Metal (macOS) support. Without one, RWildFire uses its CPU renderer, which works but is much slower. |
 | Memory | 4 GB; large renders (8K and more) and mesh generation need more |
 | Optional: ffmpeg | For MP4, MOV and WebM videos. It must be installed and in the `PATH`. Without it, animations can still be saved as PNG sequences, ANB files or flame sequences. |
-| Optional: NVIDIA GPU | The AI denoiser can run on NVIDIA graphics cards (CUDA); otherwise it runs on the CPU. |
+| Optional: NVIDIA GPU | The AI denoiser can run on NVIDIA graphics cards (CUDA) and on Apple silicon GPUs (Metal); otherwise it runs on the CPU. |
 
 The AI denoiser, Intel® Open Image Denoise, is part of the download. If its library is missing,
 RWildFire still works, only without the denoiser; the program says so wherever a denoised image
@@ -77,15 +77,26 @@ Download the zip file for your system from the releases page of the project
 - **Windows**: `RWildFire-<version>-windows-x86_64.zip` holds `rwf-app.exe` (the editor),
   `rwf-cli.exe` (the command line program) and the AI denoiser's `.dll` files, which must stay
   next to the programs.
+- **macOS**: `RWildFire-<version>-macos-arm64.zip` (Apple silicon, M1 and later) or
+  `RWildFire-<version>-macos-x86_64.zip` (Intel Macs) holds `RWildFire.app`. Move it to the
+  Applications folder. The command line program is inside the app:
+  `/Applications/RWildFire.app/Contents/MacOS/rwf-cli`.
 
-No installation is needed. Both archives also hold this manual (also opened by **Help › User
-manual (PDF)**), a short `README.txt` and the license files.
+No installation is needed. The archives also hold this manual (also opened by **Help › User
+manual (PDF)**; on macOS it is inside the app), a short `README.txt` and the license files.
 
 !!! note
     Windows SmartScreen may warn that the app comes from an unknown publisher, because it is
     not signed. Click **More info**, then **Run anyway**. On Linux, the file dialogs use the
     desktop's portal (xdg-desktop-portal), which GNOME, KDE, Xfce and most other desktops
     provide.
+
+!!! note
+    On macOS the app is not signed by Apple, so macOS puts it in quarantine and refuses to open
+    it ("RWildFire is damaged" or "cannot be opened"). Remove the quarantine flag once in the
+    Terminal: `xattr -dr com.apple.quarantine /Applications/RWildFire.app`. If it still refuses,
+    sign it locally: `codesign --force --deep --sign - /Applications/RWildFire.app`. ffmpeg for
+    video export can be installed with Homebrew (`brew install ffmpeg`).
 
 You can open a flame directly by passing its file name to the program, or by dropping the file
 onto the open window.
@@ -108,8 +119,8 @@ build; `cargo build --release -p rwf-app --features taprats` adds it.
 
 ### Where RWildFire keeps its files
 
-| What | Linux | Windows |
-|------|-------|---------|
+| What | Linux and macOS | Windows |
+|------|-----------------|---------|
 | Preferences | `~/.config/rwildfire/preferences.txt` | `%APPDATA%\rwildfire\preferences.txt` |
 | Your gradients | `~/.config/rwildfire/gradients/` | `%APPDATA%\rwildfire\gradients\` |
 | Your scripts (default) | `~/.config/rwildfire/scripts/` | `%APPDATA%\rwildfire\scripts\` |

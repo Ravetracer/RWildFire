@@ -16,9 +16,9 @@
 
 //! Intel Open Image Denoise (OIDN 2.x), loaded at runtime: RWildFire neither links it nor
 //! needs it to build or run. The library is searched in `RWF_OIDN_DIR`, next to the
-//! executable (`lib/` on Linux and macOS, the executable's folder on Windows), in `oidn/` of
-//! the source tree (filled by `tools/fetch_oidn.py`) and finally by the system's library
-//! search. Devices are created once and kept.
+//! executable (`lib/` on Linux and macOS, the executable's folder on Windows), in
+//! `Contents/Frameworks` of a macOS app bundle, in `oidn/` of the source tree (filled by
+//! `tools/fetch_oidn.py`) and finally by the system's library search. Devices are created once and kept.
 
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -109,6 +109,10 @@ pub fn search_dirs() -> Vec<PathBuf> {
     }
     if let Some(exe_dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
         dirs.push(exe_dir.clone());
+        // macOS app bundle: `Contents/MacOS` + `Contents/Frameworks`.
+        if let Some(contents) = exe_dir.parent() {
+            dirs.push(contents.join("Frameworks"));
+        }
         // Development: target/<profile>/<exe> and target/<profile>/deps/<test>.
         for up in [2, 3] {
             if let Some(root) = exe_dir.ancestors().nth(up) {
