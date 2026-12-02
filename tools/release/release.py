@@ -67,7 +67,7 @@ def main():
         notes_file = ROOT / "dist" / "notes.md"
         if not args.dry_run:
             notes_file.write_text(notes)
-        archives = [str(p) for p in sorted((ROOT / "dist").glob(f"RWildFire-{version}-*.zip"))]
+        archives = [str(p) for pat in ("*.zip", "*.tar.gz", "*.AppImage") for p in sorted((ROOT / "dist").glob(f"RWildFire-{version}-{pat}"))]
         sh("git", "tag", "-a", tag, "-m", f"RWildFire {version}", dry=args.dry_run)
         sh("git", "push", "origin", tag, dry=args.dry_run)
         sh("gh", "release", "create", tag, *archives, "--title", f"RWildFire {version}", "--notes-file", str(notes_file), "--generate-notes", dry=args.dry_run)

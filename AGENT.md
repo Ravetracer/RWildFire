@@ -70,7 +70,7 @@ cargo clippy -j 8 -p rwf-app --no-deps -- -A clippy::approx_constant -A clippy::
 ```sh
 python3 tools/release/release.py              # tag v<version>, push: GitHub Actions publishes
 python3 tools/release/release.py --local      # build here, upload with gh (fallback)
-python3 tools/release/package.py --jobs 8     # only build dist/RWildFire-<ver>-{linux,windows}-x86_64.zip
+python3 tools/release/package.py --jobs 8     # only build the Linux tar.gz + AppImage and the Windows zip
 python3 tools/release/package.py --only macos --arch arm64   # macOS zip, on a Mac only
 python3 tools/build_manual.py                 # only the manual PDF
 ```
@@ -83,7 +83,9 @@ python3 tools/build_manual.py                 # only the manual PDF
   with `tools/release/notes.md` (`{version}` is replaced) plus generated notes. "Run workflow"
   without a tag only builds the archives as run artifacts (use it to test the workflow).
   `release.py --local` cannot build the macOS archives.
-- Linux: an AppImage (`tools/release/AppRun`, `rwildfire.desktop`, icon; OIDN in `usr/lib` via
+- Linux: `RWildFire-<ver>-linux-x86_64.tar.gz` (stripped `rwf-app`/`rwf-cli`, OIDN in `lib/`,
+  desktop file with `Exec=/opt/RWildFire/rwf-app`, icon, README, manual, licenses) and a separate
+  AppImage (`tools/release/AppRun`, `rwildfire.desktop`, icon; OIDN in `usr/lib` via
   `RWF_OIDN_DIR`, manual in `usr/share/doc/rwildfire`) built by appimagetool 1.9.0 (pinned
   SHA-256, cached in `target/release-tools`). `AppImage cli …` runs `rwf-cli`. The binaries are
   built in Docker (`tools/release/linux.Dockerfile`, Debian 12) and need glibc 2.35+.
@@ -94,7 +96,7 @@ python3 tools/build_manual.py                 # only the manual PDF
 - Windows: cross-compiled with mingw-w64 (`x86_64-pc-windows-gnu`, `+crt-static`), only system
   DLLs; `crates/rwf-app/build.rs` embeds `assets/icon.ico`; release builds use the GUI subsystem.
   OIDN DLLs next to the exe.
-- All zips contain the manual PDF (macOS: inside the app), `README.txt` (written by `package.py`),
+- All archives contain the manual PDF (macOS: inside the app), `README.txt` (written by `package.py`),
   LICENSE, COPYING, NOTICE and the OIDN license.
 - Pushing changes to `.github/workflows/` over HTTPS is rejected (the gh token lacks the
   `workflow` scope): push those via `git@github.com:Ravetracer/RWildFire.git`.

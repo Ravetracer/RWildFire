@@ -107,7 +107,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: archives-linux-windows
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.AppImage
 
   macos:
     needs: [version, manual]
@@ -177,7 +180,7 @@ jobs:
           ls -la dist
           sed "s/{version}/$VERSION/g" tools/release/notes.md > notes.md
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.zip --clobber
+            gh release upload "$TAG" dist/*.zip dist/*.tar.gz dist/*.AppImage --clobber
           else
-            gh release create "$TAG" dist/*.zip --title "RWildFire $VERSION" --notes-file notes.md --generate-notes
+            gh release create "$TAG" dist/*.zip dist/*.tar.gz dist/*.AppImage --title "RWildFire $VERSION" --notes-file notes.md --generate-notes
           fi

@@ -4,14 +4,15 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Builds the ready-to-run release archives:
 
-    dist/RWildFire-<version>-linux-x86_64.zip     RWildFire-<version>-x86_64.AppImage + manual
+    dist/RWildFire-<version>-linux-x86_64.tar.gz  rwf-app, rwf-cli, OIDN in lib/ + manual
+    dist/RWildFire-<version>-x86_64.AppImage      editor and command line program in one file
     dist/RWildFire-<version>-windows-x86_64.zip   rwf-app.exe, rwf-cli.exe, DLLs + manual
     dist/RWildFire-<version>-macos-arm64.zip      RWildFire.app (Apple silicon)
     dist/RWildFire-<version>-macos-x86_64.zip     RWildFire.app (Intel Macs)
 
-All hold the user manual PDF (inside the app bundle on macOS), a README and the license files.
-Linux users unpack and start the AppImage (the editor; "cli" as first argument runs the command
-line program), Windows users unpack and start rwf-app.exe, macOS users move RWildFire.app to
+The archives hold the user manual PDF (inside the app bundle on macOS), a README and the license
+files; the AppImage carries them inside. Linux users unpack the tar.gz and start rwf-app or
+start the AppImage (the editor; "cli" as first argument runs the command line program), Windows users unpack and start rwf-app.exe, macOS users move RWildFire.app to
 the Applications folder. Intel Open Image Denoise (the AI denoiser) is included.
 
     python3 tools/release/package.py                  # Linux and Windows (on Linux)
@@ -42,6 +43,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 import zipfile
@@ -107,19 +109,24 @@ def readme(plat: str, ver: str) -> str:
     if plat == "linux":
         start = f"""Start
 -----
-Unpack the archive anywhere and start RWildFire-{ver}-x86_64.AppImage (double-click it in your
-file manager, or run it in a terminal). Nothing needs to be installed. If your file manager
-does not start it, make it executable first: chmod +x RWildFire-{ver}-x86_64.AppImage
+Unpack the archive anywhere and start ./rwf-app (from a terminal or a launcher). Nothing needs
+to be installed. Keep lib/ next to the programs.
+
+Optional launcher entry (adjust the path in Exec= first, it points to /opt/RWildFire):
+  mkdir -p ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps
+  cp rwildfire.desktop ~/.local/share/applications/
+  cp rwildfire.png ~/.local/share/icons/hicolor/256x256/apps/
+
+The same programs come as a single file, RWildFire-{ver}-x86_64.AppImage (a separate download
+on the release page).
 
 Requirements: a 64-bit Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and
-later) and FUSE (standard on desktop distributions; without it, start the AppImage with
---appimage-extract-and-run), a graphics driver with Vulkan support (without it RWildFire uses
+later), a graphics driver with Vulkan support (without it RWildFire uses
 its much slower CPU renderer), ALSA for sound (dancing flames) and a desktop with
 xdg-desktop-portal for the file dialogs (standard on GNOME, KDE, Xfce and most others).
 
-The AppImage contains the editor, the command line program and the AI denoiser (Intel Open
-Image Denoise)."""
-        cli = f"./RWildFire-{ver}-x86_64.AppImage cli"
+The AI denoiser (Intel Open Image Denoise) is in lib/."""
+        cli = "./rwf-cli"
     elif plat == "macos":
         start = """Start
 -----
@@ -161,7 +168,12 @@ next to the program. Keep them in the same folder as rwf-app.exe."""
         cli = "rwf-cli.exe"
     manual = f"RWildFire-Manual-{ver}.pdf    the user manual (also: Help > User manual (PDF) in the app)\n"
     if plat == "linux":
-        contents = f"RWildFire-{ver}-x86_64.AppImage   the editor; with \"cli\" as first argument the command line program"
+        contents = (
+            "rwf-app                       the editor\n"
+            "rwf-cli                       the command line program (rendering, batches, scripts, ...)\n"
+            "lib/                          Intel Open Image Denoise (the AI denoiser)\n"
+            "rwildfire.desktop, rwildfire.png   launcher entry and icon"
+        )
     elif plat == "macos":
         contents = "RWildFire.app                 the editor; Contents/MacOS/rwf-cli is the command line program"
         manual = ""
@@ -243,9 +255,10 @@ def build_appimage(bin_dir: Path, ver: str, manual: Path, out: Path) -> Path:
     shutil.copy2(manual, doc / manual.name)
     image = out / f"RWildFire-{ver}-x86_64.AppImage"
     env = dict(os.environ, ARCH="x86_64", APPIMAGE_EXTRACT_AND_RUN="1")
+    image.unlink(missing_ok=True)
     run([str(appimagetool()), "--no-appstream", str(appdir), str(image)], env=env)
-    shutil.copytree(doc / "oidn-license", out / "oidn-license")
     shutil.rmtree(appdir)
+    print(f"{image} ({image.stat().st_size / 1e6:.0f} MB)")
     return image
 
 
@@ -308,7 +321,13 @@ def package(plat: str, bin_dir: Path, ver: str, manual: Path) -> Path:
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
     if plat == "linux":
-        build_appimage(bin_dir, ver, manual, stage)
+        for b in ("rwf-app", "rwf-cli"):
+            shutil.copy2(bin_dir / b, stage / b)
+            run(["strip", str(stage / b)])
+        run([sys.executable, str(ROOT / "tools/fetch_oidn.py"), "--platform", "linux", "--dest", str(stage)])
+        desktop = (ROOT / "tools/release/rwildfire.desktop").read_text()
+        (stage / "rwildfire.desktop").write_text(desktop.replace("Exec=rwf-app", "Exec=/opt/RWildFire/rwf-app"))
+        shutil.copy2(ROOT / "crates/rwf-app/assets/icon.png", stage / "rwildfire.png")
     else:
         for b in ("rwf-app", "rwf-cli"):
             shutil.copy2(bin_dir / f"{b}.exe", stage / f"{b}.exe")
@@ -319,6 +338,13 @@ def package(plat: str, bin_dir: Path, ver: str, manual: Path) -> Path:
     text = readme(plat, ver)
     (stage / "README.txt").write_text(text.replace("\n", "\r\n") if plat == "windows" else text, encoding="utf-8")
 
+    if plat == "linux":
+        archive = DIST / f"{name}.tar.gz"
+        archive.unlink(missing_ok=True)
+        with tarfile.open(archive, "w:gz", compresslevel=9) as t:
+            t.add(stage, arcname=name)
+        print(f"{archive} ({archive.stat().st_size / 1e6:.0f} MB)")
+        return archive
     archive = DIST / f"{name}.zip"
     archive.unlink(missing_ok=True)
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -355,7 +381,9 @@ def main():
         sys.exit(f"manual not found: {manual}")
     out = []
     if args.only in (None, "linux"):
-        out.append(package("linux", build_linux(args.jobs), ver, manual))
+        bin_dir = build_linux(args.jobs)
+        out.append(package("linux", bin_dir, ver, manual))
+        out.append(build_appimage(bin_dir, ver, manual, DIST))
     if args.only in (None, "windows"):
         out.append(package("windows", build_windows(args.jobs), ver, manual))
     if args.only == "macos":
