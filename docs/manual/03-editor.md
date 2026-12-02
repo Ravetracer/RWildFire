@@ -107,6 +107,7 @@ restarts the preview.
 | Drag the X or Y corner | Turns and scales that axis freely (the corner follows the mouse). |
 | <kbd>Shift</kbd> + drag a corner | Only turns the transform around its origin. |
 | <kbd>Ctrl</kbd> + drag a corner | Only scales the transform (which axes: canvas toolbar › XY menu). |
+| Hold <kbd>Alt</kbd> during a drag | Ten times finer: the triangle (or the focus point) follows the mouse at a tenth of its movement, for spots between two positions. Press <kbd>Alt</kbd> after the drag has started: some desktops (KDE Plasma 5, for example) take <kbd>Alt</kbd>+click to move the window. |
 | Click a triangle | Selects the transform. |
 | Drag the empty background (any mouse button) | Moves the view (changes the flame's center). |
 | Mouse wheel | Zooms around the mouse pointer (changes the scale). |
@@ -146,7 +147,7 @@ While the canvas or the editor has the focus (not a text field):
     have in these planes (JWildfire's "edit plane"); use them to turn 3D transforms out of the
     image plane.
   - *Fine movement*: dragging moves, turns and scales at a tenth of the speed, for precise
-    adjustments.
+    adjustments. Holding <kbd>Alt</kbd> during a drag makes it ten times finer again.
   - *Ctrl-drag scales*: which axes <kbd>Ctrl</kbd>+drag scales (X, Y or both). Scaling only one
     axis stretches the transform.
 - **Camera** shows the orbit globe in the top right corner of the canvas. Drag it to turn the

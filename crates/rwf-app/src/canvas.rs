@@ -87,6 +87,11 @@ impl DoubleClick {
 struct Drag {
     kind: DragKind,
     start_world: (f64, f64),
+    /// The pointer of the last frame (world, view at drag start).
+    last_world: (f64, f64),
+    /// Where the drag acts: follows the pointer at the fine factor of each frame, so switching
+    /// fine movement on or off during a drag does not make the transform jump.
+    virtual_world: (f64, f64),
     start_affine: Affine,
     start_centre: (f64, f64),
     start_focus: (f64, f64),
@@ -347,6 +352,8 @@ pub fn show(ui: &mut egui::Ui, frame: &eframe::Frame, doc: &mut Document, state:
             state.drag = Some(Drag {
                 kind,
                 start_world: world,
+                last_world: world,
+                virtual_world: world,
                 start_affine,
                 start_centre: (doc.flame.centre_x, doc.flame.centre_y),
                 start_focus: (doc.flame.focus_x, doc.flame.focus_y),
@@ -355,12 +362,20 @@ pub fn show(ui: &mut egui::Ui, frame: &eframe::Frame, doc: &mut Document, state:
         }
     }
 
-    if let (Some(drag), Some(p)) = (state.drag.clone(), resp.interact_pointer_pos())
+    if let (Some(drag), Some(p)) = (state.drag.as_mut(), resp.interact_pointer_pos())
         && resp.dragged()
     {
         // Map with the view at drag start so panning does not feed back into itself.
         let start_mapper = Mapper { view: drag.start_view.clone(), rect: img_rect, scale: mapper.scale };
         let (wx, wy) = start_mapper.to_world(p);
+        // Fine movement: a tenth of the pointer movement with the option or while Alt is held,
+        // a hundredth with both.
+        let f = if state.fine { 0.1 } else { 1.0 } * if modifiers.alt { 0.1 } else { 1.0 };
+        drag.virtual_world.0 += (wx - drag.last_world.0) * f;
+        drag.virtual_world.1 += (wy - drag.last_world.1) * f;
+        drag.last_world = (wx, wy);
+        let drag = drag.clone();
+        let (vx, vy) = drag.virtual_world;
         let (sx, sy) = drag.start_world;
         match drag.kind {
             DragKind::Pan => {
@@ -368,47 +383,36 @@ pub fn show(ui: &mut egui::Ui, frame: &eframe::Frame, doc: &mut Document, state:
                 doc.flame.centre_y = drag.start_centre.1 - (wy - sy);
             }
             DragKind::Focus => {
-                let f = if state.fine { 0.1 } else { 1.0 };
-                doc.flame.focus_x = drag.start_focus.0 + (wx - sx) * f;
-                doc.flame.focus_y = drag.start_focus.1 + (wy - sy) * f;
+                doc.flame.focus_x = drag.start_focus.0 + (vx - sx);
+                doc.flame.focus_y = drag.start_focus.1 + (vy - sy);
             }
             DragKind::Edit { sel, handle, rotate, scale } => {
                 let mut a = drag.start_affine;
                 let (ox, oy) = (a.c20, a.c21);
-                // fine mode: a tenth of the pointer movement
-                let f = if state.fine { 0.1 } else { 1.0 };
-                let (dx, dy) = ((wx - sx) * f, (wy - sy) * f);
+                let (dx, dy) = (vx - sx, vy - sy);
                 match handle {
                     Handle::Origin | Handle::Body if !rotate && !scale => {
                         a.c20 += dx;
                         a.c21 += dy;
                     }
-                    Handle::AxisX if !rotate && !scale && state.fine => {
+                    Handle::AxisX if !rotate && !scale => {
                         a.c00 += dx;
                         a.c01 += dy;
                     }
-                    Handle::AxisY if !rotate && !scale && state.fine => {
+                    Handle::AxisY if !rotate && !scale => {
                         a.c10 += dx;
                         a.c11 += dy;
                     }
-                    Handle::AxisX if !rotate && !scale => {
-                        a.c00 = wx - ox;
-                        a.c01 = wy - oy;
-                    }
-                    Handle::AxisY if !rotate && !scale => {
-                        a.c10 = wx - ox;
-                        a.c11 = wy - oy;
-                    }
                     _ => {
                         let a0 = (sy - oy).atan2(sx - ox);
-                        let a1 = (wy - oy).atan2(wx - ox);
+                        let a1 = (vy - oy).atan2(vx - ox);
                         if rotate {
-                            a.rotate((a1 - a0).to_degrees() * f);
+                            a.rotate((a1 - a0).to_degrees());
                         }
                         if scale {
                             let d0 = ((sx - ox).powi(2) + (sy - oy).powi(2)).sqrt().max(1e-9);
-                            let d1 = ((wx - ox).powi(2) + (wy - oy).powi(2)).sqrt();
-                            let s = (d1 / d0).powf(f);
+                            let d1 = ((vx - ox).powi(2) + (vy - oy).powi(2)).sqrt();
+                            let s = d1 / d0;
                             if state.scale_x {
                                 a.c00 *= s;
                                 a.c01 *= s;
@@ -705,7 +709,8 @@ fn overlay(ui: &mut egui::Ui, avail: Rect, doc: &mut Document, state: &mut Canva
                     });
                 }
                 ui.separator();
-                ui.checkbox(&mut state.fine, "Fine movement").on_hover_text("Dragging moves, turns and scales at a tenth of the speed");
+                ui.checkbox(&mut state.fine, "Fine movement").on_hover_text("Dragging moves, turns and scales at a tenth of the speed; with Alt held during the drag at a hundredth");
+                ui.label(RichText::new("Hold Alt while dragging: ×0.1").small().color(theme::TEXT_MUTED));
                 ui.label(RichText::new("Ctrl-drag scales").small().color(theme::TEXT_MUTED));
                 ui.checkbox(&mut state.scale_x, "X axis");
                 ui.checkbox(&mut state.scale_y, "Y axis");
