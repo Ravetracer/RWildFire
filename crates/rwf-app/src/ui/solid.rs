@@ -89,7 +89,7 @@ pub fn solid_section(ui: &mut Ui, f: &mut Flame) {
         }
         let s = &mut f.solid;
 
-        egui::CollapsingHeader::new(RichText::new("Ambient occlusion").color(theme::TEXT_MUTED)).id_salt("sld-ao").show(ui, |ui| {
+        widgets::sub_section(ui, "sld-ao", "Ambient occlusion", false, |ui| {
             ui.checkbox(&mut s.ao_enabled, "Enabled");
             if s.ao_enabled {
                 grid(ui, "sld-ao-grid", |ui| {
@@ -108,7 +108,7 @@ pub fn solid_section(ui: &mut Ui, f: &mut Flame) {
             }
         });
 
-        egui::CollapsingHeader::new(RichText::new("Shadows").color(theme::TEXT_MUTED)).id_salt("sld-shadows").show(ui, |ui| {
+        widgets::sub_section(ui, "sld-shadows", "Shadows", false, |ui| {
             grid(ui, "sld-sh-grid", |ui| {
                 widgets::label(ui, "Type");
                 egui::ComboBox::from_id_salt("sld-shadow-type").selected_text(s.shadow_type.label()).show_ui(ui, |ui| {
@@ -132,7 +132,7 @@ pub fn solid_section(ui: &mut Ui, f: &mut Flame) {
             }
         });
 
-        egui::CollapsingHeader::new(RichText::new(format!("Lights ({})", s.lights.len())).color(theme::TEXT_MUTED)).id_salt("sld-lights").show(ui, |ui| {
+        widgets::sub_section(ui, "sld-lights", &format!("Lights ({})", s.lights.len()), false, |ui| {
             let mut remove = None;
             for (i, l) in s.lights.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
@@ -163,7 +163,7 @@ pub fn solid_section(ui: &mut Ui, f: &mut Flame) {
             }
         });
 
-        egui::CollapsingHeader::new(RichText::new(format!("Materials ({})", s.materials.len())).color(theme::TEXT_MUTED)).id_salt("sld-materials").show(ui, |ui| {
+        widgets::sub_section(ui, "sld-materials", &format!("Materials ({})", s.materials.len()), false, |ui| {
             ui.label(RichText::new("Transforms pick materials by index (\"Material\" in the transform tab); fractional indices blend neighbours.").small().color(theme::TEXT_MUTED));
             let mut remove = None;
             let n = s.materials.len();
@@ -215,7 +215,7 @@ pub fn solid_section(ui: &mut Ui, f: &mut Flame) {
 
         if f.cam_dof > rwf_core::math::EPSILON {
             let s = &mut f.solid;
-            egui::CollapsingHeader::new(RichText::new("Depth of field bokeh").color(theme::TEXT_MUTED)).id_salt("sld-bokeh").show(ui, |ui| {
+            widgets::sub_section(ui, "sld-bokeh", "Depth of field bokeh", false, |ui| {
                 grid(ui, "sld-bokeh-grid", |ui| {
                     widgets::label(ui, "Kernel");
                     egui::ComboBox::from_id_salt("sld-bokeh-kernel").selected_text(s.post_bokeh_filter_kernel.label()).show_ui(ui, |ui| {

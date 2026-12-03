@@ -274,7 +274,7 @@ fn transform_tab(ui: &mut Ui, doc: &mut Document, st: &mut InspectorState) {
         });
 
         ui.add_space(4.0);
-        egui::CollapsingHeader::new(RichText::new("Color modulation").color(theme::TEXT_MUTED)).show(ui, |ui| {
+        widgets::sub_section(ui, "color-modulation", "Color modulation", false, |ui| {
             grid(ui, "mods", |ui| {
                 slider(ui, "Gamma", &mut xf.mod_gamma, -2.0..=2.0, widgets::xform_defaults().mod_gamma);
                 slider(ui, "Gamma speed", &mut xf.mod_gamma_speed, -1.0..=1.0, widgets::xform_defaults().mod_gamma_speed);
@@ -289,7 +289,7 @@ fn transform_tab(ui: &mut Ui, doc: &mut Document, st: &mut InspectorState) {
         });
         super::weighting::section(ui, xf, &mut st.wfield_preview);
         if solid {
-            egui::CollapsingHeader::new(RichText::new("Solid material").color(theme::TEXT_MUTED)).default_open(true).show(ui, |ui| {
+            widgets::sub_section(ui, "solid-material", "Solid material", true, |ui| {
                 grid(ui, "xf-material", |ui| {
                     slider(ui, "Material", &mut xf.material, 0.0..=8.0, widgets::xform_defaults().material).on_hover_text("Material index; fractional values blend two materials");
                     slider(ui, "Material speed", &mut xf.material_speed, -1.0..=1.0, widgets::xform_defaults().material_speed);
@@ -326,7 +326,7 @@ fn zbuffer_section(ui: &mut Ui, f: &mut rwf_core::Flame, st: &mut InspectorState
             Err(_) => st.zsuggest = None,
         }
     }
-    egui::CollapsingHeader::new(RichText::new("Z-buffer").color(theme::TEXT_MUTED)).id_salt("zbuffer").show(ui, |ui| {
+    widgets::sub_section(ui, "zbuffer", "Z-buffer", false, |ui| {
         ui.label(RichText::new("How depth maps to gray in z-buffer images (Export › Z-buffer, rwf-cli render --zbuffer).").small().color(theme::TEXT_MUTED));
         grid(ui, "zbuf", |ui| {
             slider(ui, "Scale", &mut f.zbuffer_scale, -10.0..=10.0, widgets::flame_defaults().zbuffer_scale).on_hover_text("Negative: black near the camera");
@@ -391,7 +391,7 @@ fn apply_color_action(doc: &mut Document, a: ColorAction) {
 /// each transform.
 fn xaos_section(ui: &mut Ui, doc: &mut Document, st: &mut InspectorState, i: usize) {
     ui.add_space(4.0);
-    egui::CollapsingHeader::new(RichText::new("Xaos (jump probabilities)").color(theme::TEXT_MUTED)).id_salt("xaos").show(ui, |ui| {
+    widgets::sub_section(ui, "xaos", "Xaos (jump probabilities)", false, |ui| {
         let layer = doc.layer_mut();
         let n = layer.xforms.len();
         for xf in layer.xforms.iter_mut() {
@@ -478,7 +478,7 @@ fn camera_tab(ui: &mut Ui, doc: &mut Document) {
             widgets::color_rgb(ui, &mut f.dim_z_color).on_hover_text("Color that distant points fade into with \"Depth fade\" (black: they just get darker)");
             ui.end_row();
         });
-        egui::CollapsingHeader::new(RichText::new("Stereo 3D").color(theme::TEXT_MUTED)).id_salt("stereo3d").show(ui, |ui| {
+        widgets::sub_section(ui, "stereo3d", "Stereo 3D", false, |ui| {
             use rwf_core::stereo::{Stereo3dColor, Stereo3dMode};
             ui.label(RichText::new("Rendered in exported images (Export, rwf-cli render, batch); the canvas shows the normal view.").small().color(theme::TEXT_MUTED));
             if ui.small_button(format!("{} Reset", icons::REFRESH)).on_hover_text("Stereo settings back to the defaults").clicked() {
@@ -661,7 +661,7 @@ fn look_tab(ui: &mut Ui, doc: &mut Document, st: &mut InspectorState) {
                 slider(ui, "White level", &mut f.white_level, 20.0..=400.0, widgets::flame_defaults().white_level);
                 slider(ui, "Low density", &mut f.low_density_brightness, 0.0..=1.0, widgets::flame_defaults().low_density_brightness);
             });
-            egui::CollapsingHeader::new(RichText::new("Color balance").color(theme::TEXT_MUTED)).show(ui, |ui| {
+            widgets::sub_section(ui, "color-balance", "Color balance", false, |ui| {
                 grid(ui, "balance", |ui| {
                     slider(ui, "Red", &mut f.balance_red, 0.0..=2.0, widgets::flame_defaults().balance_red);
                     slider(ui, "Green", &mut f.balance_green, 0.0..=2.0, widgets::flame_defaults().balance_green);
@@ -842,7 +842,7 @@ fn gradient_editor(ui: &mut Ui, doc: &mut Document, st: &mut InspectorState) {
             ge.mods = Default::default();
             ge.lum = 0.0;
         }
-        egui::CollapsingHeader::new(RichText::new("Adjust").color(theme::TEXT_MUTED)).id_salt("grad-adjust").show(ui, |ui| {
+        widgets::sub_section(ui, "grad-adjust", "Adjust", false, |ui| {
             let mut changed = false;
             let m = &mut ge.mods;
             grid(ui, "grad", |ui| {
@@ -880,7 +880,7 @@ fn gradient_editor(ui: &mut Ui, doc: &mut Document, st: &mut InspectorState) {
                 layer.gradient = g;
             }
         });
-        egui::CollapsingHeader::new(RichText::new("Range").color(theme::TEXT_MUTED)).id_salt("grad-range").show(ui, |ui| {
+        widgets::sub_section(ui, "grad-range", "Range", false, |ui| {
             let n = layer.gradient.colors.len().max(1);
             let strip = widgets::gradient_strip(ui, &layer.gradient, 14.0, None);
             let r = strip.rect;
@@ -936,45 +936,43 @@ fn gradient_editor(ui: &mut Ui, doc: &mut Document, st: &mut InspectorState) {
                 g.fade_all();
             }
         });
-        egui::CollapsingHeader::new(RichText::new("Curves").color(theme::TEXT_MUTED)).id_salt("grad-curves").show(ui, |ui| {
+        widgets::sub_section(ui, "grad-curves", "Curves", false, |ui| {
             st.curves.show(ui, layer);
         });
         let ge = &mut st.gradient;
         ge.last = Some(layer.gradient.clone());
 
-        egui::CollapsingHeader::new(RichText::new("Gradient map").color(theme::TEXT_MUTED))
-            .id_salt("grad-map")
-            .show(ui, |ui| {
-                ui.label(RichText::new("Colors from an image instead of the gradient (transforms with diffusion or cyclic coloring), as in JWildfire.").small().color(theme::TEXT_MUTED));
-                let gm = &mut layer.gradient_map;
-                grid(ui, "grad-map-grid", |ui| {
-                    widgets::label(ui, "Image");
-                    ui.horizontal(|ui| {
-                        let name = std::path::Path::new(&gm.file).file_name().map(|n| n.to_string_lossy().to_string());
-                        if ui.button(name.unwrap_or_else(|| "Choose…".into())).on_hover_text("Image used as a two-dimensional gradient").clicked()
-                            && let Some(p) = crate::settings::dialog(crate::settings::Folder::Images).add_filter("Image", &["png", "jpg", "jpeg"]).pick_file()
-                        {
-                            gm.file = p.to_string_lossy().to_string();
-                        }
-                        if gm.is_on() && widgets::icon_button(ui, icons::X, "Remove the gradient map (use the gradient again)").clicked() {
-                            gm.file.clear();
-                        }
-                        if gm.is_on() && rwf_core::resources::image(&gm.file).is_none() {
-                            ui.label(RichText::new("not found").small().color(theme::WARN))
-                                .on_hover_text(format!("Cannot load {}; JWildfire's default gradient image is used", gm.file));
-                        }
-                    });
-                    ui.end_row();
-                    if gm.is_on() {
-                        slider(ui, "Horiz. scale", &mut gm.h_scale, -4.0..=4.0, widgets::flame_defaults().layers[0].gradient_map.h_scale).on_hover_text("How far a point's x moves across the image (it is mirrored at the edges)");
-                        slider(ui, "Horiz. offset", &mut gm.h_offset, -2.0..=2.0, widgets::flame_defaults().layers[0].gradient_map.h_offset);
-                        slider(ui, "Vert. scale", &mut gm.v_scale, -4.0..=4.0, widgets::flame_defaults().layers[0].gradient_map.v_scale).on_hover_text("How far a point's y moves across the image (it is mirrored at the edges)");
-                        slider(ui, "Vert. offset", &mut gm.v_offset, -2.0..=2.0, widgets::flame_defaults().layers[0].gradient_map.v_offset);
-                        slider(ui, "Color shift", &mut gm.local_color_add, -2.0..=2.0, widgets::flame_defaults().layers[0].gradient_map.local_color_add).on_hover_text("How much the color index moves the position in the image");
-                        slider(ui, "Color scale", &mut gm.local_color_scale, -2.0..=2.0, widgets::flame_defaults().layers[0].gradient_map.local_color_scale).on_hover_text("How much the color index scales the position in the image");
+        widgets::sub_section(ui, "grad-map", "Gradient map", false, |ui| {
+            ui.label(RichText::new("Colors from an image instead of the gradient (transforms with diffusion or cyclic coloring), as in JWildfire.").small().color(theme::TEXT_MUTED));
+            let gm = &mut layer.gradient_map;
+            grid(ui, "grad-map-grid", |ui| {
+                widgets::label(ui, "Image");
+                ui.horizontal(|ui| {
+                    let name = std::path::Path::new(&gm.file).file_name().map(|n| n.to_string_lossy().to_string());
+                    if ui.button(name.unwrap_or_else(|| "Choose…".into())).on_hover_text("Image used as a two-dimensional gradient").clicked()
+                        && let Some(p) = crate::settings::dialog(crate::settings::Folder::Images).add_filter("Image", &["png", "jpg", "jpeg"]).pick_file()
+                    {
+                        gm.file = p.to_string_lossy().to_string();
+                    }
+                    if gm.is_on() && widgets::icon_button(ui, icons::X, "Remove the gradient map (use the gradient again)").clicked() {
+                        gm.file.clear();
+                    }
+                    if gm.is_on() && rwf_core::resources::image(&gm.file).is_none() {
+                        ui.label(RichText::new("not found").small().color(theme::WARN))
+                            .on_hover_text(format!("Cannot load {}; JWildfire's default gradient image is used", gm.file));
                     }
                 });
+                ui.end_row();
+                if gm.is_on() {
+                    slider(ui, "Horiz. scale", &mut gm.h_scale, -4.0..=4.0, widgets::flame_defaults().layers[0].gradient_map.h_scale).on_hover_text("How far a point's x moves across the image (it is mirrored at the edges)");
+                    slider(ui, "Horiz. offset", &mut gm.h_offset, -2.0..=2.0, widgets::flame_defaults().layers[0].gradient_map.h_offset);
+                    slider(ui, "Vert. scale", &mut gm.v_scale, -4.0..=4.0, widgets::flame_defaults().layers[0].gradient_map.v_scale).on_hover_text("How far a point's y moves across the image (it is mirrored at the edges)");
+                    slider(ui, "Vert. offset", &mut gm.v_offset, -2.0..=2.0, widgets::flame_defaults().layers[0].gradient_map.v_offset);
+                    slider(ui, "Color shift", &mut gm.local_color_add, -2.0..=2.0, widgets::flame_defaults().layers[0].gradient_map.local_color_add).on_hover_text("How much the color index moves the position in the image");
+                    slider(ui, "Color scale", &mut gm.local_color_scale, -2.0..=2.0, widgets::flame_defaults().layers[0].gradient_map.local_color_scale).on_hover_text("How much the color index scales the position in the image");
+                }
             });
+        });
     }
 }
 

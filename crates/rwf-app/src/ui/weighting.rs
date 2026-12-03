@@ -39,7 +39,7 @@ const PREVIEW_H: usize = 120;
 pub fn section(ui: &mut Ui, xf: &mut XForm, preview: &mut FieldPreview) {
     let active = xf.weighting.is_active();
     let title = if active { "Weighting field (on)" } else { "Weighting field" };
-    egui::CollapsingHeader::new(RichText::new(title).color(theme::TEXT_MUTED)).id_salt("wfield").show(ui, |ui| {
+    widgets::sub_section(ui, "wfield", title, false, |ui| {
         let var_names: Vec<String> = xf.variations.iter().map(|v| v.name.clone()).filter(|n| wf::is_valid_variation(n)).collect();
         let w = &mut xf.weighting;
         grid(ui, "wfield", |ui| {

@@ -129,6 +129,49 @@ pub fn section(ui: &mut Ui, text: &str, reset: bool) -> Section {
     Section { open, reset: clicked }
 }
 
+/// Sub-section inside a section: a lighter, inset bar with a smaller bold title; a click opens
+/// or closes it. `id` keeps the state when the title changes (counts, "on"). Draws `add`
+/// (indented) when open. A state the user picked is kept in the preferences next to the closed
+/// sections ("o:" / "c:" + key); until then `default_open` decides.
+pub fn sub_section<R>(ui: &mut Ui, id: &str, title: &str, default_open: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    let key = format!("{:016x}", ui.id().with(("sub-section", id)).value());
+    let (open_key, closed_key) = (format!("o:{key}"), format!("c:{key}"));
+    let mut open = CLOSED
+        .lock()
+        .map(|c| if c.contains(&open_key) { true } else if c.contains(&closed_key) { false } else { default_open })
+        .unwrap_or(default_open);
+    ui.add_space(6.0);
+    let font = egui::FontId::proportional(theme::fs(12.5));
+    let h = ui.fonts_mut(|f| f.row_height(&font)) + 7.0;
+    let width = ui.available_width();
+    let (full, bar) = ui.allocate_exact_size(vec2(width, h), Sense::click());
+    let rect = Rect::from_min_max(pos2(full.left() + 6.0, full.top()), full.max);
+    let bar = bar.on_hover_text(if open { "Click to close this part" } else { "Click to open this part" });
+    if bar.clicked() {
+        open = !open;
+        if let Ok(mut c) = CLOSED.lock() {
+            c.remove(&open_key);
+            c.remove(&closed_key);
+            c.insert(if open { open_key } else { closed_key });
+        }
+    }
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let fill = if bar.hovered() { theme::SURFACE_HOVER } else { theme::SURFACE.gamma_multiply(0.7) };
+        p.rect_filled(rect, CornerRadius::same(3), fill);
+        p.rect_filled(Rect::from_min_size(rect.min, vec2(2.0, h)), CornerRadius { nw: 3, sw: 3, ne: 0, se: 0 }, theme::ACCENT_DIM);
+        let arrow = if open { crate::icons::CARET_DOWN } else { crate::icons::CARET_RIGHT };
+        p.text(pos2(rect.left() + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, arrow, egui::FontId::proportional(theme::fs(11.0)), theme::TEXT_MUTED);
+        bold_text(p, pos2(rect.left() + 8.0 + theme::fs(16.0), rect.center().y), title, font, theme::TEXT);
+    }
+    ui.add_space(3.0);
+    if !open {
+        return None;
+    }
+    let r = egui::Frame::NONE.inner_margin(egui::Margin { left: 10, ..Default::default() }).show(ui, add).inner;
+    Some(r)
+}
+
 /// Text drawn twice, a fraction of a pixel apart: bold without a bold font.
 fn bold_text(p: &egui::Painter, pos: egui::Pos2, text: &str, font: egui::FontId, color: Color32) {
     p.text(pos, egui::Align2::LEFT_CENTER, text, font.clone(), color);

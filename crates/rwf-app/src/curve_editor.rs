@@ -479,93 +479,90 @@ impl CurveEditor {
 
     fn audio_panel(&mut self, ui: &mut Ui, flame: &mut Flame, path: &str) -> bool {
         let mut changed = false;
-        egui::CollapsingHeader::new(RichText::new("Audio envelope").strong()).id_salt("curve-audio").default_open(self.audio.audio.is_some()).show(
-            ui,
-            |ui| {
+        crate::ui::widgets::sub_section(ui, "curve-audio", "Audio envelope", self.audio.audio.is_some(), |ui| {
+            ui.horizontal(|ui| {
+                if ui.button("Open audio…").on_hover_text("MP3, WAV, FLAC or Ogg Vorbis").clicked()
+                    && let Some(file) = crate::settings::dialog(crate::settings::Folder::Sound).add_filter("Audio", &["mp3", "wav", "flac", "ogg"]).pick_file()
+                {
+                    let (tx, rx) = channel();
+                    let f = file.clone();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(Audio::load(&f).map_err(|e| e.to_string()));
+                    });
+                    self.audio = AudioState { file: Some(file), loading: Some(rx), ..std::mem::take(&mut self.audio) };
+                    self.audio.audio = None;
+                    self.audio.error = None;
+                }
+                match (&self.audio.file, &self.audio.audio) {
+                    (Some(f), Some(a)) => {
+                        let name = f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                        ui.label(format!("{name} ({:.1} s)", a.duration()));
+                    }
+                    (Some(_), None) if self.audio.loading.is_some() => {
+                        ui.spinner();
+                        ui.label(RichText::new("Decoding…").color(theme::TEXT_MUTED));
+                    }
+                    _ => {
+                        ui.label(RichText::new("The loudness of a frequency band per frame becomes the curve.").small().color(theme::TEXT_MUTED));
+                    }
+                }
+                if let Some(e) = &self.audio.error {
+                    ui.label(RichText::new(e).color(theme::WARN));
+                }
+            });
+            ui.add_enabled_ui(self.audio.audio.is_some(), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let a = &mut self.audio;
+                    let label = |ui: &mut Ui, t: &str| ui.label(RichText::new(t).color(theme::TEXT_MUTED));
+                    label(ui, "Band");
+                    egui::ComboBox::from_id_salt("curve-band").width(170.0).selected_text(BANDS.get(a.band).map_or("", |b| b.0)).show_ui(
+                        ui,
+                        |ui| {
+                            for (i, (name, _)) in BANDS.iter().enumerate() {
+                                ui.selectable_value(&mut a.band, i, *name);
+                            }
+                        },
+                    );
+                    label(ui, "Audio from");
+                    ui.add(egui::DragValue::new(&mut a.start).range(0.0..=36_000.0).speed(0.05).suffix(" s"));
+                    label(ui, "at frame");
+                    ui.add(egui::DragValue::new(&mut a.first_frame).range(0..=1_000_000));
+                    ui.separator();
+                    label(ui, "Min");
+                    ui.add(egui::DragValue::new(&mut a.shaping.min).speed(0.01));
+                    label(ui, "Max");
+                    ui.add(egui::DragValue::new(&mut a.shaping.max).speed(0.01));
+                    label(ui, "Release");
+                    ui.add(egui::DragValue::new(&mut a.shaping.release).range(0.0..=100.0).speed(0.1).suffix(" fr"))
+                        .on_hover_text("Frames the curve needs to fall back after a peak");
+                    label(ui, "Threshold");
+                    ui.add(egui::DragValue::new(&mut a.shaping.threshold).range(0.0..=0.95).speed(0.005))
+                        .on_hover_text("Share of the loudest frame that still counts as silence");
+                });
                 ui.horizontal(|ui| {
-                    if ui.button("Open audio…").on_hover_text("MP3, WAV, FLAC or Ogg Vorbis").clicked()
-                        && let Some(file) = crate::settings::dialog(crate::settings::Folder::Sound).add_filter("Audio", &["mp3", "wav", "flac", "ogg"]).pick_file()
+                    if ui
+                        .button(RichText::new(format!("{}  Apply to curve", icons::DIAMOND)).strong())
+                        .on_hover_text("Replaces the keys of this curve (the blue preview)")
+                        .clicked()
+                        && let Some(values) = self.audio_preview(flame)
+                        && !values.is_empty()
                     {
-                        let (tx, rx) = channel();
-                        let f = file.clone();
-                        std::thread::spawn(move || {
-                            let _ = tx.send(Audio::load(&f).map_err(|e| e.to_string()));
-                        });
-                        self.audio = AudioState { file: Some(file), loading: Some(rx), ..std::mem::take(&mut self.audio) };
-                        self.audio.audio = None;
-                        self.audio.error = None;
+                        audio::apply_to_track(flame.animation.track_mut(path), &values, self.audio.first_frame as f64);
+                        self.selected = None;
+                        self.view = None;
+                        changed = true;
                     }
-                    match (&self.audio.file, &self.audio.audio) {
-                        (Some(f), Some(a)) => {
-                            let name = f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                            ui.label(format!("{name} ({:.1} s)", a.duration()));
-                        }
-                        (Some(_), None) if self.audio.loading.is_some() => {
-                            ui.spinner();
-                            ui.label(RichText::new("Decoding…").color(theme::TEXT_MUTED));
-                        }
-                        _ => {
-                            ui.label(RichText::new("The loudness of a frequency band per frame becomes the curve.").small().color(theme::TEXT_MUTED));
-                        }
-                    }
-                    if let Some(e) = &self.audio.error {
-                        ui.label(RichText::new(e).color(theme::WARN));
+                    if ui.button("Fit range to the animation").on_hover_text("Sets the frame count to the length of the audio").clicked()
+                        && let Some(a) = &self.audio.audio
+                    {
+                        let frames = ((a.duration() - self.audio.start) * flame.animation.fps).ceil().max(1.0) as u32 + self.audio.first_frame;
+                        flame.animation.frame_count = frames;
+                        self.view = None;
+                        changed = true;
                     }
                 });
-                ui.add_enabled_ui(self.audio.audio.is_some(), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        let a = &mut self.audio;
-                        let label = |ui: &mut Ui, t: &str| ui.label(RichText::new(t).color(theme::TEXT_MUTED));
-                        label(ui, "Band");
-                        egui::ComboBox::from_id_salt("curve-band").width(170.0).selected_text(BANDS.get(a.band).map_or("", |b| b.0)).show_ui(
-                            ui,
-                            |ui| {
-                                for (i, (name, _)) in BANDS.iter().enumerate() {
-                                    ui.selectable_value(&mut a.band, i, *name);
-                                }
-                            },
-                        );
-                        label(ui, "Audio from");
-                        ui.add(egui::DragValue::new(&mut a.start).range(0.0..=36_000.0).speed(0.05).suffix(" s"));
-                        label(ui, "at frame");
-                        ui.add(egui::DragValue::new(&mut a.first_frame).range(0..=1_000_000));
-                        ui.separator();
-                        label(ui, "Min");
-                        ui.add(egui::DragValue::new(&mut a.shaping.min).speed(0.01));
-                        label(ui, "Max");
-                        ui.add(egui::DragValue::new(&mut a.shaping.max).speed(0.01));
-                        label(ui, "Release");
-                        ui.add(egui::DragValue::new(&mut a.shaping.release).range(0.0..=100.0).speed(0.1).suffix(" fr"))
-                            .on_hover_text("Frames the curve needs to fall back after a peak");
-                        label(ui, "Threshold");
-                        ui.add(egui::DragValue::new(&mut a.shaping.threshold).range(0.0..=0.95).speed(0.005))
-                            .on_hover_text("Share of the loudest frame that still counts as silence");
-                    });
-                    ui.horizontal(|ui| {
-                        if ui
-                            .button(RichText::new(format!("{}  Apply to curve", icons::DIAMOND)).strong())
-                            .on_hover_text("Replaces the keys of this curve (the blue preview)")
-                            .clicked()
-                            && let Some(values) = self.audio_preview(flame)
-                            && !values.is_empty()
-                        {
-                            audio::apply_to_track(flame.animation.track_mut(path), &values, self.audio.first_frame as f64);
-                            self.selected = None;
-                            self.view = None;
-                            changed = true;
-                        }
-                        if ui.button("Fit range to the animation").on_hover_text("Sets the frame count to the length of the audio").clicked()
-                            && let Some(a) = &self.audio.audio
-                        {
-                            let frames = ((a.duration() - self.audio.start) * flame.animation.fps).ceil().max(1.0) as u32 + self.audio.first_frame;
-                            flame.animation.frame_count = frames;
-                            self.view = None;
-                            changed = true;
-                        }
-                    });
-                });
-            },
-        );
+            });
+        });
         changed
     }
 }
