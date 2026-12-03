@@ -386,167 +386,171 @@ impl InteractiveRenderer {
         let idle = self.state == State::Idle;
         let busy = self.busy.is_some();
 
-        theme::section_label(ui, "Flame");
-        ui.label(RichText::new(self.flame.as_ref().map_or("—", |f| if f.name.is_empty() { "Untitled" } else { f.name.as_str() })).color(theme::TEXT));
-        ui.horizontal(|ui| {
-            if ui.button("From editor").on_hover_text("Render the flame of the editor").clicked() {
-                self.request(Pending::FromEditor, editor_flame, gpu);
-            }
-            if ui
-                .add_enabled(self.flame.is_some(), egui::Button::new("To editor"))
-                .on_hover_text("Load this flame (with its tone settings) into the editor")
-                .clicked()
-            {
-                to_editor = self.flame.clone();
-            }
-        });
-
-        theme::section_label(ui, "Output");
-        ui.add_enabled_ui(idle && !busy, |ui| {
-            grid(ui, "ir-size", |ui| {
-                widgets::label(ui, "Size");
-                ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut self.width).range(16..=8192));
-                    ui.label("×");
-                    ui.add(egui::DragValue::new(&mut self.height).range(16..=8192));
-                });
-                ui.end_row();
-                widgets::label(ui, "Presets");
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    let aspect = self.flame.as_ref().map_or(9.0 / 16.0, |f| f.height.max(1) as f64 / f.width.max(1) as f64);
-                    for (l, w) in [("HD", 1280u32), ("FHD", 1920), ("QHD", 2560), ("4K", 3840), ("8K", 7680)] {
-                        if ui.small_button(l).clicked() {
-                            self.width = w;
-                            self.height = ((w as f64 * aspect).round() as u32).clamp(16, 8192);
-                        }
-                    }
-                });
-                ui.end_row();
-                widgets::label(ui, "Depth");
-                ui.checkbox(&mut self.zbuffer, "Record z-buffer");
-                ui.end_row();
-            });
-        });
-        grid(ui, "ir-limit", |ui| {
-            widgets::label(ui, "Stop at");
+        if widgets::section(ui, "Flame", false).open {
+            ui.label(RichText::new(self.flame.as_ref().map_or("—", |f| if f.name.is_empty() { "Untitled" } else { f.name.as_str() })).color(theme::TEXT));
             ui.horizontal(|ui| {
-                ui.checkbox(&mut self.limit_quality, "");
-                ui.add_enabled(self.limit_quality, egui::DragValue::new(&mut self.max_quality).range(10.0..=1.0e6).speed(10.0).suffix(" quality"));
-            });
-            ui.end_row();
-        });
-        if self.state == State::Finished && !self.quality_reached() {
-            self.state = State::Paused;
-        }
-
-        ui.add_space(8.0);
-        ui.add_enabled_ui(gpu.is_some() && self.flame.is_some() && !busy, |ui| {
-            ui.horizontal(|ui| {
-                let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-                let start_label = if idle { format!("{}  Start", crate::icons::PLAY) } else { format!("{}  Restart", crate::icons::REFRESH) };
-                if ui.add_sized([w, 30.0], egui::Button::new(RichText::new(start_label).strong()).fill(theme::ACCENT_DIM)).clicked() {
-                    self.request(Pending::Start, editor_flame, gpu);
+                if ui.button("From editor").on_hover_text("Render the flame of the editor").clicked() {
+                    self.request(Pending::FromEditor, editor_flame, gpu);
                 }
-                match self.state {
-                    State::Running => {
-                        if ui.add_sized([w, 30.0], egui::Button::new(format!("{}  Pause", crate::icons::PAUSE))).clicked() {
-                            self.state = State::Paused;
-                            self.needs_refresh = true;
-                        }
-                    }
-                    State::Paused => {
-                        if ui.add_sized([w, 30.0], egui::Button::new(format!("{}  Resume", crate::icons::PLAY))).clicked() {
-                            self.state = State::Running;
-                        }
-                    }
-                    State::Idle | State::Finished => {
-                        ui.add_enabled(false, egui::Button::new(format!("{}  Pause", crate::icons::PAUSE)).min_size(vec2(w, 30.0)));
-                    }
-                }
-            });
-            ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!idle, egui::Button::new("Save state…"))
-                    .on_hover_text("Save the render to continue it later (.rwfrender)")
+                    .add_enabled(self.flame.is_some(), egui::Button::new("To editor"))
+                    .on_hover_text("Load this flame (with its tone settings) into the editor")
                     .clicked()
                 {
-                    self.save_state();
-                }
-                if ui.button("Load state…").on_hover_text("Continue a saved render").clicked()
-                    && let Some(p) = crate::settings::dialog(crate::settings::Folder::Images).add_filter("Render state", &["rwfrender"]).pick_file()
-                {
-                    self.request(Pending::Load(p), editor_flame, gpu);
+                    to_editor = self.flame.clone();
                 }
             });
-        });
-        if gpu.is_none() {
-            ui.label(RichText::new("The interactive renderer needs a GPU.").small().color(theme::WARN));
         }
 
-        theme::section_label(ui, "Progress");
-        self.stats(ui);
-
-        if let Some(f) = self.flame.as_mut() {
-            theme::section_label(ui, "Tone");
-            let before = f.clone();
-            grid(ui, "ir-tone", |ui| {
-                slider(ui, "Brightness", &mut f.brightness, 0.0..=20.0, widgets::flame_defaults().brightness);
-                slider(ui, "Gamma", &mut f.gamma, 1.0..=8.0, widgets::flame_defaults().gamma);
-                slider(ui, "Gamma threshold", &mut f.gamma_threshold, 0.0..=0.2, widgets::flame_defaults().gamma_threshold);
-                slider(ui, "Vibrancy", &mut f.vibrancy, 0.0..=1.0, widgets::flame_defaults().vibrancy);
-                slider(ui, "Contrast", &mut f.contrast, 0.1..=4.0, widgets::flame_defaults().contrast);
-                slider(ui, "Saturation", &mut f.saturation, 0.0..=2.0, widgets::flame_defaults().saturation);
-                slider(ui, "White level", &mut f.white_level, 20.0..=400.0, widgets::flame_defaults().white_level);
-                slider(ui, "Low density", &mut f.low_density_brightness, 0.0..=1.0, widgets::flame_defaults().low_density_brightness);
+        if widgets::section(ui, "Output", false).open {
+            ui.add_enabled_ui(idle && !busy, |ui| {
+                grid(ui, "ir-size", |ui| {
+                    widgets::label(ui, "Size");
+                    ui.horizontal(|ui| {
+                        ui.add(egui::DragValue::new(&mut self.width).range(16..=8192));
+                        ui.label("×");
+                        ui.add(egui::DragValue::new(&mut self.height).range(16..=8192));
+                    });
+                    ui.end_row();
+                    widgets::label(ui, "Presets");
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let aspect = self.flame.as_ref().map_or(9.0 / 16.0, |f| f.height.max(1) as f64 / f.width.max(1) as f64);
+                        for (l, w) in [("HD", 1280u32), ("FHD", 1920), ("QHD", 2560), ("4K", 3840), ("8K", 7680)] {
+                            if ui.small_button(l).clicked() {
+                                self.width = w;
+                                self.height = ((w as f64 * aspect).round() as u32).clamp(16, 8192);
+                            }
+                        }
+                    });
+                    ui.end_row();
+                    widgets::label(ui, "Depth");
+                    ui.checkbox(&mut self.zbuffer, "Record z-buffer");
+                    ui.end_row();
+                });
             });
-            if *f != before
-                && let Some(r) = self.renderer.as_mut()
-            {
-                // Tone-only change: the renderer keeps its accumulation.
-                r.set_flame(f, self.render_size.0, self.render_size.1);
-                self.needs_refresh = true;
-            }
-        }
-
-        if let Some(f) = self.flame.as_mut() {
-            theme::section_label(ui, "Denoiser");
-            ui.label(RichText::new("Applied when the image is saved; these settings belong to this render.").small().color(theme::TEXT_MUTED));
-            crate::ui::inspector::denoiser_settings(ui, "ir-denoiser", f);
-            ui.checkbox(&mut self.show_denoised, "Show denoised").on_hover_text("Shows the image as it will be saved (refreshed every few seconds while rendering)");
-            match rwf_core::render::denoise::skip_reason(f, true) {
-                Some(why) => {
-                    ui.label(RichText::new(format!("Saving will not denoise: {why}.")).small().color(theme::WARN));
-                }
-                None => {
-                    if let Err(e) = rwf_core::render::denoise::backend() {
-                        ui.label(RichText::new(e).small().color(theme::WARN));
-                    }
-                }
-            }
-        }
-
-        theme::section_label(ui, "Save image");
-        ui.add_enabled_ui(!idle && !busy, |ui| {
-            grid(ui, "ir-save", |ui| {
-                widgets::label(ui, "Format");
-                egui::ComboBox::from_id_salt("ir-fmt").selected_text(self.image_format.label()).show_ui(ui, |ui| {
-                    for f in ImageFormat::ALL {
-                        ui.selectable_value(&mut self.image_format, *f, f.label());
-                    }
+            grid(ui, "ir-limit", |ui| {
+                widgets::label(ui, "Stop at");
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.limit_quality, "");
+                    ui.add_enabled(self.limit_quality, egui::DragValue::new(&mut self.max_quality).range(10.0..=1.0e6).speed(10.0).suffix(" quality"));
                 });
                 ui.end_row();
-                if self.image_format == ImageFormat::Jpeg {
-                    widgets::label(ui, "JPEG quality");
-                    widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut self.jpeg_quality, 50..=100)), &mut self.jpeg_quality, 95);
+            });
+            if self.state == State::Finished && !self.quality_reached() {
+                self.state = State::Paused;
+            }
+
+            ui.add_space(8.0);
+            ui.add_enabled_ui(gpu.is_some() && self.flame.is_some() && !busy, |ui| {
+                ui.horizontal(|ui| {
+                    let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+                    let start_label = if idle { format!("{}  Start", crate::icons::PLAY) } else { format!("{}  Restart", crate::icons::REFRESH) };
+                    if ui.add_sized([w, 30.0], egui::Button::new(RichText::new(start_label).strong()).fill(theme::ACCENT_DIM)).clicked() {
+                        self.request(Pending::Start, editor_flame, gpu);
+                    }
+                    match self.state {
+                        State::Running => {
+                            if ui.add_sized([w, 30.0], egui::Button::new(format!("{}  Pause", crate::icons::PAUSE))).clicked() {
+                                self.state = State::Paused;
+                                self.needs_refresh = true;
+                            }
+                        }
+                        State::Paused => {
+                            if ui.add_sized([w, 30.0], egui::Button::new(format!("{}  Resume", crate::icons::PLAY))).clicked() {
+                                self.state = State::Running;
+                            }
+                        }
+                        State::Idle | State::Finished => {
+                            ui.add_enabled(false, egui::Button::new(format!("{}  Pause", crate::icons::PAUSE)).min_size(vec2(w, 30.0)));
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!idle, egui::Button::new("Save state…"))
+                        .on_hover_text("Save the render to continue it later (.rwfrender)")
+                        .clicked()
+                    {
+                        self.save_state();
+                    }
+                    if ui.button("Load state…").on_hover_text("Continue a saved render").clicked()
+                        && let Some(p) = crate::settings::dialog(crate::settings::Folder::Images).add_filter("Render state", &["rwfrender"]).pick_file()
+                    {
+                        self.request(Pending::Load(p), editor_flame, gpu);
+                    }
+                });
+            });
+            if gpu.is_none() {
+                ui.label(RichText::new("The interactive renderer needs a GPU.").small().color(theme::WARN));
+            }
+        }
+
+        if widgets::section(ui, "Progress", false).open {
+            self.stats(ui);
+        }
+        if let Some(f) = self.flame.as_mut() {
+            if widgets::section(ui, "Tone", false).open {
+                let before = f.clone();
+                grid(ui, "ir-tone", |ui| {
+                    slider(ui, "Brightness", &mut f.brightness, 0.0..=20.0, widgets::flame_defaults().brightness);
+                    slider(ui, "Gamma", &mut f.gamma, 1.0..=8.0, widgets::flame_defaults().gamma);
+                    slider(ui, "Gamma threshold", &mut f.gamma_threshold, 0.0..=0.2, widgets::flame_defaults().gamma_threshold);
+                    slider(ui, "Vibrancy", &mut f.vibrancy, 0.0..=1.0, widgets::flame_defaults().vibrancy);
+                    slider(ui, "Contrast", &mut f.contrast, 0.1..=4.0, widgets::flame_defaults().contrast);
+                    slider(ui, "Saturation", &mut f.saturation, 0.0..=2.0, widgets::flame_defaults().saturation);
+                    slider(ui, "White level", &mut f.white_level, 20.0..=400.0, widgets::flame_defaults().white_level);
+                    slider(ui, "Low density", &mut f.low_density_brightness, 0.0..=1.0, widgets::flame_defaults().low_density_brightness);
+                });
+                if *f != before
+                    && let Some(r) = self.renderer.as_mut()
+                {
+                    // Tone-only change: the renderer keeps its accumulation.
+                    r.set_flame(f, self.render_size.0, self.render_size.1);
+                    self.needs_refresh = true;
+                }
+            }
+        }
+
+        if let Some(f) = self.flame.as_mut() {
+            if widgets::section(ui, "Denoiser", false).open {
+                ui.label(RichText::new("Applied when the image is saved; these settings belong to this render.").small().color(theme::TEXT_MUTED));
+                crate::ui::inspector::denoiser_settings(ui, "ir-denoiser", f);
+                ui.checkbox(&mut self.show_denoised, "Show denoised").on_hover_text("Shows the image as it will be saved (refreshed every few seconds while rendering)");
+                match rwf_core::render::denoise::skip_reason(f, true) {
+                    Some(why) => {
+                        ui.label(RichText::new(format!("Saving will not denoise: {why}.")).small().color(theme::WARN));
+                    }
+                    None => {
+                        if let Err(e) = rwf_core::render::denoise::backend() {
+                            ui.label(RichText::new(e).small().color(theme::WARN));
+                        }
+                    }
+                }
+            }
+        }
+
+        if widgets::section(ui, "Save image", false).open {
+            ui.add_enabled_ui(!idle && !busy, |ui| {
+                grid(ui, "ir-save", |ui| {
+                    widgets::label(ui, "Format");
+                    egui::ComboBox::from_id_salt("ir-fmt").selected_text(self.image_format.label()).show_ui(ui, |ui| {
+                        for f in ImageFormat::ALL {
+                            ui.selectable_value(&mut self.image_format, *f, f.label());
+                        }
+                    });
                     ui.end_row();
+                    if self.image_format == ImageFormat::Jpeg {
+                        widgets::label(ui, "JPEG quality");
+                        widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut self.jpeg_quality, 50..=100)), &mut self.jpeg_quality, 95);
+                        ui.end_row();
+                    }
+                });
+                if ui.add_sized([ui.available_width(), 28.0], egui::Button::new(format!("{}  Save image…", crate::icons::EXPORT))).clicked() {
+                    self.save_image();
                 }
             });
-            if ui.add_sized([ui.available_width(), 28.0], egui::Button::new(format!("{}  Save image…", crate::icons::EXPORT))).clicked() {
-                self.save_image();
-            }
-        });
-
+        }
         if busy {
             ui.add_space(6.0);
             ui.horizontal(|ui| {

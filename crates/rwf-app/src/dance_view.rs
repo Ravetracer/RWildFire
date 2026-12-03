@@ -396,110 +396,112 @@ impl DanceView {
 
     fn pool_panel(&mut self, ui: &mut Ui, editor_flame: &Flame, random: (Generator, Extras)) -> Option<Flame> {
         let mut to_editor = None;
-        theme::section_label(ui, "Project");
-        ui.horizontal(|ui| {
-            if ui.button("Open…").clicked()
-                && let Some(p) = crate::settings::dialog(crate::settings::Folder::Movies).add_filter("Dance project", &["rwfdance"]).pick_file()
-                && let Err(e) = self.open_file(&p)
-            {
-                self.status = Some(format!("Could not open {}: {e}", p.display()));
-            }
-            if ui.button("Save…").clicked() {
-                let name = self.file.as_ref().and_then(|f| f.file_name()).map_or("show.rwfdance".into(), |n| n.to_string_lossy().to_string());
-                if let Some(p) = crate::settings::dialog(crate::settings::Folder::Movies).add_filter("Dance project", &["rwfdance"]).set_file_name(name).save_file() {
-                    let p = p.with_extension("rwfdance");
-                    match rwf_core::dance::write_project_file(&self.project, &p) {
-                        Ok(()) => {
-                            self.status = Some(format!("Saved {}", p.display()));
-                            self.file = Some(p);
+        if widgets::section(ui, "Project", false).open {
+            ui.horizontal(|ui| {
+                if ui.button("Open…").clicked()
+                    && let Some(p) = crate::settings::dialog(crate::settings::Folder::Movies).add_filter("Dance project", &["rwfdance"]).pick_file()
+                    && let Err(e) = self.open_file(&p)
+                {
+                    self.status = Some(format!("Could not open {}: {e}", p.display()));
+                }
+                if ui.button("Save…").clicked() {
+                    let name = self.file.as_ref().and_then(|f| f.file_name()).map_or("show.rwfdance".into(), |n| n.to_string_lossy().to_string());
+                    if let Some(p) = crate::settings::dialog(crate::settings::Folder::Movies).add_filter("Dance project", &["rwfdance"]).set_file_name(name).save_file() {
+                        let p = p.with_extension("rwfdance");
+                        match rwf_core::dance::write_project_file(&self.project, &p) {
+                            Ok(()) => {
+                                self.status = Some(format!("Saved {}", p.display()));
+                                self.file = Some(p);
+                            }
+                            Err(e) => self.status = Some(format!("Could not save: {e}")),
                         }
-                        Err(e) => self.status = Some(format!("Could not save: {e}")),
                     }
                 }
-            }
-            if ui.button("New").on_hover_text("Empty pool, no motions").clicked() {
-                self.set_project(DanceProject::default(), None);
-            }
-        });
+                if ui.button("New").on_hover_text("Empty pool, no motions").clicked() {
+                    self.set_project(DanceProject::default(), None);
+                }
+            });
+        }
 
-        theme::section_label(ui, "Flames");
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(format!("{} Editor flame", icons::PLUS)).on_hover_text("Add the flame of the editor").clicked() {
-                self.add_flame(editor_flame.clone());
-            }
-            if self.random.is_some() {
-                ui.add_enabled(false, egui::Button::new("Generating…"));
-            } else if ui
-                .button(format!("{} Random", icons::DICE))
-                .on_hover_text(format!("A new flame of the generator \"{}\"", random.0.label()))
-                .clicked()
-            {
-                let (tx, rx) = channel();
-                std::thread::spawn(move || {
-                    let mut rng = rwf_core::rng::Rng::from_entropy();
-                    let _ = tx.send(rwf_core::random::generate_with(random.0, random.1, &mut rng));
-                });
-                self.random = Some(rx);
-            }
-            if ui.button(format!("{} Files…", icons::PLUS)).clicked()
-                && let Some(files) = crate::settings::dialog(crate::settings::Folder::Flames).add_filter("Flame", &["flame", "xml"]).pick_files()
-            {
-                for f in files {
-                    match rwf_core::io::read_flames_from_file(&f) {
-                        Ok(flames) => flames.into_iter().for_each(|fl| self.add_flame(fl)),
-                        Err(e) => self.status = Some(format!("Could not read {}: {e}", f.display())),
+        if widgets::section(ui, "Flames", false).open {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(format!("{} Editor flame", icons::PLUS)).on_hover_text("Add the flame of the editor").clicked() {
+                    self.add_flame(editor_flame.clone());
+                }
+                if self.random.is_some() {
+                    ui.add_enabled(false, egui::Button::new("Generating…"));
+                } else if ui
+                    .button(format!("{} Random", icons::DICE))
+                    .on_hover_text(format!("A new flame of the generator \"{}\"", random.0.label()))
+                    .clicked()
+                {
+                    let (tx, rx) = channel();
+                    std::thread::spawn(move || {
+                        let mut rng = rwf_core::rng::Rng::from_entropy();
+                        let _ = tx.send(rwf_core::random::generate_with(random.0, random.1, &mut rng));
+                    });
+                    self.random = Some(rx);
+                }
+                if ui.button(format!("{} Files…", icons::PLUS)).clicked()
+                    && let Some(files) = crate::settings::dialog(crate::settings::Folder::Flames).add_filter("Flame", &["flame", "xml"]).pick_files()
+                {
+                    for f in files {
+                        match rwf_core::io::read_flames_from_file(&f) {
+                            Ok(flames) => flames.into_iter().for_each(|fl| self.add_flame(fl)),
+                            Err(e) => self.status = Some(format!("Could not read {}: {e}", f.display())),
+                        }
                     }
                 }
+            });
+            ui.add_space(4.0);
+            if self.project.flames.is_empty() {
+                ui.label(
+                    RichText::new("Add flames to dance with. Click one (or press 1–9) to switch to it while the music plays.")
+                        .small()
+                        .color(theme::TEXT_MUTED),
+                );
             }
-        });
-        ui.add_space(4.0);
-        if self.project.flames.is_empty() {
-            ui.label(
-                RichText::new("Add flames to dance with. Click one (or press 1–9) to switch to it while the music plays.")
-                    .small()
-                    .color(theme::TEXT_MUTED),
-            );
-        }
-        let mut remove = None;
-        for i in 0..self.project.flames.len() {
-            let selected = i == self.current;
-            let fill = if selected { theme::SURFACE_HOVER } else { theme::SURFACE };
-            let resp = egui::Frame::new()
-                .fill(fill)
-                .stroke(Stroke::new(1.0, if selected { theme::ACCENT } else { theme::BORDER }))
-                .corner_radius(6)
-                .inner_margin(egui::Margin::symmetric(8, 5))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let key = if i < 9 { format!("{}", i + 1) } else { " ".into() };
-                        ui.label(RichText::new(key).monospace().color(theme::ACCENT));
-                        ui.label(RichText::new(flame_name(&self.project.flames[i], i)).color(theme::TEXT));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if widgets::icon_button(ui, icons::X, "Remove from the pool").clicked() {
-                                remove = Some(i);
-                            }
-                            if widgets::icon_button(ui, icons::ARROW_LEFT, "Load into the editor").clicked() {
-                                to_editor = Some(self.project.flames[i].clone());
-                            }
+            let mut remove = None;
+            for i in 0..self.project.flames.len() {
+                let selected = i == self.current;
+                let fill = if selected { theme::SURFACE_HOVER } else { theme::SURFACE };
+                let resp = egui::Frame::new()
+                    .fill(fill)
+                    .stroke(Stroke::new(1.0, if selected { theme::ACCENT } else { theme::BORDER }))
+                    .corner_radius(6)
+                    .inner_margin(egui::Margin::symmetric(8, 5))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let key = if i < 9 { format!("{}", i + 1) } else { " ".into() };
+                            ui.label(RichText::new(key).monospace().color(theme::ACCENT));
+                            ui.label(RichText::new(flame_name(&self.project.flames[i], i)).color(theme::TEXT));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if widgets::icon_button(ui, icons::X, "Remove from the pool").clicked() {
+                                    remove = Some(i);
+                                }
+                                if widgets::icon_button(ui, icons::ARROW_LEFT, "Load into the editor").clicked() {
+                                    to_editor = Some(self.project.flames[i].clone());
+                                }
+                            });
                         });
-                    });
-                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
-                    if let Some(l) = self.project.flames[i].layers.first() {
-                        widgets::paint_gradient(ui, r, &l.gradient);
-                    }
-                })
-                .response;
-            if resp.interact(Sense::click()).clicked() {
-                self.switch_to(i);
+                        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+                        if let Some(l) = self.project.flames[i].layers.first() {
+                            widgets::paint_gradient(ui, r, &l.gradient);
+                        }
+                    })
+                    .response;
+                if resp.interact(Sense::click()).clicked() {
+                    self.switch_to(i);
+                }
+                ui.add_space(3.0);
             }
-            ui.add_space(3.0);
-        }
-        if let Some(i) = remove {
-            self.project.remove_flame(i);
-            self.morph = None;
-            if self.current >= i && self.current > 0 {
-                self.current -= 1;
+            if let Some(i) = remove {
+                self.project.remove_flame(i);
+                self.morph = None;
+                if self.current >= i && self.current > 0 {
+                    self.current -= 1;
+                }
             }
         }
         to_editor
@@ -508,264 +510,268 @@ impl DanceView {
     // ---- motions --------------------------------------------------------------------------
 
     fn motions_panel(&mut self, ui: &mut Ui) {
-        theme::section_label(ui, "Motions");
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(format!("{} Motion", icons::PLUS)).clicked() {
-                let n = self.project.motions.len() + 1;
-                self.project.motions.push(Motion::new(format!("Motion {n}"), MotionKind::default_of(0)));
-                self.selected_motion = Some(self.project.motions.len() - 1);
-            }
-            if ui
-                .add_enabled(!self.project.flames.is_empty(), egui::Button::new("Default motions"))
-                .on_hover_text("Replace all motions by a set that moves the first transforms of every flame with the music")
-                .clicked()
-            {
-                self.project.create_default_motions();
-                self.selected_motion = None;
-            }
-        });
         let now = self.now();
         let spectrum = self.music.as_ref().map(|m| m.spectrum.clone());
-        let mut remove = None;
-        for (i, m) in self.project.motions.iter().enumerate() {
-            let selected = self.selected_motion == Some(i);
-            let value = m.value(spectrum.as_deref(), now);
-            let resp = egui::Frame::new()
-                .fill(if selected { theme::SURFACE_HOVER } else { theme::SURFACE })
-                .corner_radius(6)
-                .inner_margin(egui::Margin::symmetric(8, 4))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(&m.name).color(theme::TEXT));
-                        ui.label(RichText::new(if m.links.len() == 1 { "1 link".to_string() } else { format!("{} links", m.links.len()) }).small().color(theme::TEXT_MUTED));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if widgets::icon_button(ui, icons::X, "Remove the motion").clicked() {
-                                remove = Some(i);
-                            }
-                            ui.label(RichText::new(format!("{value:+.2}")).monospace().small().color(theme::TEXT_MUTED));
+        if widgets::section(ui, "Motions", false).open {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(format!("{} Motion", icons::PLUS)).clicked() {
+                    let n = self.project.motions.len() + 1;
+                    self.project.motions.push(Motion::new(format!("Motion {n}"), MotionKind::default_of(0)));
+                    self.selected_motion = Some(self.project.motions.len() - 1);
+                }
+                if ui
+                    .add_enabled(!self.project.flames.is_empty(), egui::Button::new("Default motions"))
+                    .on_hover_text("Replace all motions by a set that moves the first transforms of every flame with the music")
+                    .clicked()
+                {
+                    self.project.create_default_motions();
+                    self.selected_motion = None;
+                }
+            });
+            let mut remove = None;
+            for (i, m) in self.project.motions.iter().enumerate() {
+                let selected = self.selected_motion == Some(i);
+                let value = m.value(spectrum.as_deref(), now);
+                let resp = egui::Frame::new()
+                    .fill(if selected { theme::SURFACE_HOVER } else { theme::SURFACE })
+                    .corner_radius(6)
+                    .inner_margin(egui::Margin::symmetric(8, 4))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&m.name).color(theme::TEXT));
+                            ui.label(RichText::new(if m.links.len() == 1 { "1 link".to_string() } else { format!("{} links", m.links.len()) }).small().color(theme::TEXT_MUTED));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if widgets::icon_button(ui, icons::X, "Remove the motion").clicked() {
+                                    remove = Some(i);
+                                }
+                                ui.label(RichText::new(format!("{value:+.2}")).monospace().small().color(theme::TEXT_MUTED));
+                            });
                         });
-                    });
-                })
-                .response;
-            if resp.interact(Sense::click()).clicked() {
-                self.selected_motion = if selected { None } else { Some(i) };
+                    })
+                    .response;
+                if resp.interact(Sense::click()).clicked() {
+                    self.selected_motion = if selected { None } else { Some(i) };
+                }
+                ui.add_space(2.0);
             }
-            ui.add_space(2.0);
-        }
-        if let Some(i) = remove {
-            self.project.motions.remove(i);
-            self.selected_motion = None;
+            if let Some(i) = remove {
+                self.project.motions.remove(i);
+                self.selected_motion = None;
+            }
         }
         let Some(mi) = self.selected_motion.filter(|i| *i < self.project.motions.len()) else { return };
-        ui.add_space(6.0);
-        theme::section_label(ui, "Selected motion");
-        let flames = &self.project.flames;
-        let m = &mut self.project.motions[mi];
-        grid(ui, "dance-motion", |ui| {
-            widgets::label(ui, "Name");
-            ui.text_edit_singleline(&mut m.name);
-            ui.end_row();
-            widgets::label(ui, "Type");
-            let mut ti = m.kind.index();
-            egui::ComboBox::from_id_salt("dance-motion-type").selected_text(MotionKind::NAMES[ti]).show_ui(ui, |ui| {
-                for (k, n) in MotionKind::NAMES.iter().enumerate() {
-                    ui.selectable_value(&mut ti, k, *n);
+        if widgets::section(ui, "Selected motion", false).open {
+            let m = &mut self.project.motions[mi];
+            grid(ui, "dance-motion", |ui| {
+                widgets::label(ui, "Name");
+                ui.text_edit_singleline(&mut m.name);
+                ui.end_row();
+                widgets::label(ui, "Type");
+                let mut ti = m.kind.index();
+                egui::ComboBox::from_id_salt("dance-motion-type").selected_text(MotionKind::NAMES[ti]).show_ui(ui, |ui| {
+                    for (k, n) in MotionKind::NAMES.iter().enumerate() {
+                        ui.selectable_value(&mut ti, k, *n);
+                    }
+                });
+                if ti != m.kind.index() {
+                    m.kind = MotionKind::default_of(ti);
                 }
-            });
-            if ti != m.kind.index() {
-                m.kind = MotionKind::default_of(ti);
-            }
-            ui.end_row();
-            match &mut m.kind {
-                MotionKind::Fft { band, amplitude, offset, release } => {
-                    widgets::label(ui, "Band");
-                    ui.horizontal(|ui| {
-                        egui::ComboBox::from_id_salt("dance-band").selected_text(band_label(*band)).height(300.0).show_ui(ui, |ui| {
-                            for b in 0..BANDS {
-                                ui.selectable_value(band, b, band_label(b));
+                ui.end_row();
+                match &mut m.kind {
+                    MotionKind::Fft { band, amplitude, offset, release } => {
+                        widgets::label(ui, "Band");
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt("dance-band").selected_text(band_label(*band)).height(300.0).show_ui(ui, |ui| {
+                                for b in 0..BANDS {
+                                    ui.selectable_value(band, b, band_label(b));
+                                }
+                            });
+                            if let Some(s) = &spectrum {
+                                let level = s.level(*band, now) as f32;
+                                let (r, _) = ui.allocate_exact_size(vec2(40.0, 10.0), Sense::hover());
+                                ui.painter().rect_filled(r, 2, theme::SURFACE);
+                                ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width() * level, r.height())), 2, theme::ACCENT);
                             }
                         });
-                        if let Some(s) = &spectrum {
-                            let level = s.level(*band, now) as f32;
-                            let (r, _) = ui.allocate_exact_size(vec2(40.0, 10.0), Sense::hover());
-                            ui.painter().rect_filled(r, 2, theme::SURFACE);
-                            ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width() * level, r.height())), 2, theme::ACCENT);
-                        }
-                    });
-                    ui.end_row();
-                    widgets::drag(ui, "Amplitude", amplitude, 0.05);
-                    widgets::drag(ui, "Offset", offset, 0.01);
-                    widgets::slider(ui, "Release (s)", release, 0.0..=2.0, 0.15).on_hover_text("How slowly the value falls back after a peak");
+                        ui.end_row();
+                        widgets::drag(ui, "Amplitude", amplitude, 0.05);
+                        widgets::drag(ui, "Offset", offset, 0.01);
+                        widgets::slider(ui, "Release (s)", release, 0.0..=2.0, 0.15).on_hover_text("How slowly the value falls back after a peak");
+                    }
+                    MotionKind::Sine { min, max, rpm } | MotionKind::SawTooth { min, max, rpm } => {
+                        widgets::drag(ui, "From", min, 0.05);
+                        widgets::drag(ui, "To", max, 0.05);
+                        widgets::drag(ui, "Per minute", rpm, 0.1);
+                    }
+                    MotionKind::Spline { amplitude, offset } => {
+                        widgets::drag(ui, "Amplitude", amplitude, 0.05);
+                        widgets::drag(ui, "Offset", offset, 0.01);
+                        widgets::label(ui, "Curve");
+                        egui::ComboBox::from_id_salt("dance-spline-interp").selected_text(m.curve.interp.as_str()).show_ui(ui, |ui| {
+                            for i in rwf_core::animation::Interp::ALL {
+                                ui.selectable_value(&mut m.curve.interp, i, i.as_str()).on_hover_text(i.help());
+                            }
+                        });
+                        ui.end_row();
+                    }
                 }
-                MotionKind::Sine { min, max, rpm } | MotionKind::SawTooth { min, max, rpm } => {
-                    widgets::drag(ui, "From", min, 0.05);
-                    widgets::drag(ui, "To", max, 0.05);
-                    widgets::drag(ui, "Per minute", rpm, 0.1);
-                }
-                MotionKind::Spline { amplitude, offset } => {
-                    widgets::drag(ui, "Amplitude", amplitude, 0.05);
-                    widgets::drag(ui, "Offset", offset, 0.01);
-                    widgets::label(ui, "Curve");
-                    egui::ComboBox::from_id_salt("dance-spline-interp").selected_text(m.curve.interp.as_str()).show_ui(ui, |ui| {
-                        for i in rwf_core::animation::Interp::ALL {
-                            ui.selectable_value(&mut m.curve.interp, i, i.as_str()).on_hover_text(i.help());
-                        }
-                    });
-                    ui.end_row();
-                }
+                widgets::drag(ui, "Start (s)", &mut m.start, 0.1);
+                widgets::drag(ui, "End (s)", &mut m.end, 0.1).on_hover_text("0 = until the end");
+            });
+            if matches!(m.kind, MotionKind::Spline { .. }) {
+                let duration = spectrum.as_ref().map_or(0.0, |s| s.duration());
+                spline_editor(ui, &mut m.curve, &mut self.spline_drag, duration, now);
             }
-            widgets::drag(ui, "Start (s)", &mut m.start, 0.1);
-            widgets::drag(ui, "End (s)", &mut m.end, 0.1).on_hover_text("0 = until the end");
-        });
-        if matches!(m.kind, MotionKind::Spline { .. }) {
-            let duration = spectrum.as_ref().map_or(0.0, |s| s.duration());
-            spline_editor(ui, &mut m.curve, &mut self.spline_drag, duration, now);
+            ui.label(
+                RichText::new("The value is added to every linked property; rotations are in degrees, zoom adds to 1.").small().color(theme::TEXT_MUTED),
+            );
         }
-        ui.label(
-            RichText::new("The value is added to every linked property; rotations are in degrees, zoom adds to 1.").small().color(theme::TEXT_MUTED),
-        );
 
-        theme::section_label(ui, "Links");
-        let mut unlink = None;
-        for (li, l) in m.links.iter().enumerate() {
-            let Some(f) = flames.get(l.flame) else { continue };
-            let label = targets_label(f, &l.target);
-            ui.horizontal(|ui| {
-                if widgets::icon_button(ui, icons::X, "Remove the link").clicked() {
-                    unlink = Some(li);
-                }
-                ui.label(RichText::new(format!("{} · {label}", flame_name(f, l.flame))).small());
-            });
-        }
-        if let Some(li) = unlink {
-            m.links.remove(li);
-        }
-        if flames.is_empty() {
-            return;
-        }
-        ui.add_space(4.0);
-        if self.link_flame >= flames.len() {
-            self.link_flame = self.current.min(flames.len() - 1);
-        }
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Link to").color(theme::TEXT_MUTED));
-            egui::ComboBox::from_id_salt("dance-link-flame").selected_text(flame_name(&flames[self.link_flame], self.link_flame)).show_ui(ui, |ui| {
-                for (i, f) in flames.iter().enumerate() {
-                    ui.selectable_value(&mut self.link_flame, i, flame_name(f, i));
-                }
-            });
-        });
-        ui.add(egui::TextEdit::singleline(&mut self.link_filter).hint_text("Filter properties, e.g. \"rotate\" or \"brightness\""));
-        let filter = self.link_filter.to_lowercase();
-        let flame_idx = self.link_flame;
-        egui::ScrollArea::vertical().id_salt("dance-link-targets").max_height(180.0).show(ui, |ui| {
-            for (target, label) in targets(&flames[flame_idx]) {
-                if !filter.is_empty() && !label.to_lowercase().contains(&filter) {
-                    continue;
-                }
-                let linked = m.links.iter().any(|l| l.flame == flame_idx && l.target == target);
-                if ui.add_enabled(!linked, egui::Button::new(RichText::new(&label).small()).frame(false)).clicked() {
-                    m.links.push(Link { flame: flame_idx, target });
-                }
+        if widgets::section(ui, "Links", false).open {
+            let flames = &self.project.flames;
+            let m = &mut self.project.motions[mi];
+            let mut unlink = None;
+            for (li, l) in m.links.iter().enumerate() {
+                let Some(f) = flames.get(l.flame) else { continue };
+                let label = targets_label(f, &l.target);
+                ui.horizontal(|ui| {
+                    if widgets::icon_button(ui, icons::X, "Remove the link").clicked() {
+                        unlink = Some(li);
+                    }
+                    ui.label(RichText::new(format!("{} · {label}", flame_name(f, l.flame))).small());
+                });
             }
-        });
+            if let Some(li) = unlink {
+                m.links.remove(li);
+            }
+            if flames.is_empty() {
+                return;
+            }
+            ui.add_space(4.0);
+            if self.link_flame >= flames.len() {
+                self.link_flame = self.current.min(flames.len() - 1);
+            }
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Link to").color(theme::TEXT_MUTED));
+                egui::ComboBox::from_id_salt("dance-link-flame").selected_text(flame_name(&flames[self.link_flame], self.link_flame)).show_ui(ui, |ui| {
+                    for (i, f) in flames.iter().enumerate() {
+                        ui.selectable_value(&mut self.link_flame, i, flame_name(f, i));
+                    }
+                });
+            });
+            ui.add(egui::TextEdit::singleline(&mut self.link_filter).hint_text("Filter properties, e.g. \"rotate\" or \"brightness\""));
+            let filter = self.link_filter.to_lowercase();
+            let flame_idx = self.link_flame;
+            egui::ScrollArea::vertical().id_salt("dance-link-targets").max_height(180.0).show(ui, |ui| {
+                for (target, label) in targets(&flames[flame_idx]) {
+                    if !filter.is_empty() && !label.to_lowercase().contains(&filter) {
+                        continue;
+                    }
+                    let linked = m.links.iter().any(|l| l.flame == flame_idx && l.target == target);
+                    if ui.add_enabled(!linked, egui::Button::new(RichText::new(&label).small()).frame(false)).clicked() {
+                        m.links.push(Link { flame: flame_idx, target });
+                    }
+                }
+            });
+        }
     }
 
     // ---- export ---------------------------------------------------------------------------
 
     fn export_panel(&mut self, ui: &mut Ui, gpu: &Option<GpuContext>) {
-        theme::section_label(ui, "Recording");
-        let perf = &self.project.performance;
-        if perf.is_empty() {
-            ui.label(
-                RichText::new("Press Record and switch flames while the music plays; the switches are recorded and can be rendered into a video.")
-                    .small()
-                    .color(theme::TEXT_MUTED),
-            );
-        } else {
-            ui.label(
-                RichText::new(format!("{} – {} · {} switches", format_time(perf.start), format_time(perf.end), perf.cues.len().saturating_sub(1)))
-                    .color(theme::TEXT),
-            );
-        }
-        let running = self.worker.is_some();
-        ui.add_enabled_ui(!running, |ui| {
-            grid(ui, "dance-out", |ui| {
-                widgets::label(ui, "Size");
-                ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut self.project.width).range(16..=8192));
-                    ui.label("×");
-                    ui.add(egui::DragValue::new(&mut self.project.height).range(16..=8192));
-                });
-                ui.end_row();
-                widgets::label(ui, "Frames/s");
-                ui.add(egui::DragValue::new(&mut self.project.fps).range(1.0..=120.0));
-                ui.end_row();
-                widgets::label(ui, "Quality");
-                ui.add(egui::DragValue::new(&mut self.project.quality).range(1.0..=10000.0).speed(5.0));
-                ui.end_row();
-                widgets::label(ui, "Format");
-                egui::ComboBox::from_id_salt("dance-format").selected_text(self.format.label()).show_ui(ui, |ui| {
-                    for f in VideoFormat::ALL {
-                        if ui.selectable_value(&mut self.format, *f, f.label()).changed() {
-                            self.output = None;
+        if widgets::section(ui, "Recording", false).open {
+            let perf = &self.project.performance;
+            if perf.is_empty() {
+                ui.label(
+                    RichText::new("Press Record and switch flames while the music plays; the switches are recorded and can be rendered into a video.")
+                        .small()
+                        .color(theme::TEXT_MUTED),
+                );
+            } else {
+                ui.label(
+                    RichText::new(format!("{} – {} · {} switches", format_time(perf.start), format_time(perf.end), perf.cues.len().saturating_sub(1)))
+                        .color(theme::TEXT),
+                );
+            }
+            let running = self.worker.is_some();
+            ui.add_enabled_ui(!running, |ui| {
+                grid(ui, "dance-out", |ui| {
+                    widgets::label(ui, "Size");
+                    ui.horizontal(|ui| {
+                        ui.add(egui::DragValue::new(&mut self.project.width).range(16..=8192));
+                        ui.label("×");
+                        ui.add(egui::DragValue::new(&mut self.project.height).range(16..=8192));
+                    });
+                    ui.end_row();
+                    widgets::label(ui, "Frames/s");
+                    ui.add(egui::DragValue::new(&mut self.project.fps).range(1.0..=120.0));
+                    ui.end_row();
+                    widgets::label(ui, "Quality");
+                    ui.add(egui::DragValue::new(&mut self.project.quality).range(1.0..=10000.0).speed(5.0));
+                    ui.end_row();
+                    widgets::label(ui, "Format");
+                    egui::ComboBox::from_id_salt("dance-format").selected_text(self.format.label()).show_ui(ui, |ui| {
+                        for f in VideoFormat::ALL {
+                            if ui.selectable_value(&mut self.format, *f, f.label()).changed() {
+                                self.output = None;
+                            }
                         }
-                    }
+                    });
+                    ui.end_row();
                 });
-                ui.end_row();
+                ui.horizontal(|ui| {
+                    if ui.button("Choose output…").clicked() {
+                        self.output = match self.format.extension() {
+                            Some(ext) => crate::settings::dialog(crate::settings::Folder::Images)
+                                .add_filter(self.format.label(), &[ext])
+                                .set_file_name(format!("dance.{ext}"))
+                                .save_file()
+                                .map(|p| p.with_extension(ext)),
+                            None => crate::settings::dialog(crate::settings::Folder::Images).set_title("Folder for the PNG frames").pick_folder(),
+                        };
+                    }
+                    ui.add_enabled(gpu.is_some(), egui::Checkbox::new(&mut self.on_gpu, "GPU"));
+                });
+                let path = self.output.as_ref().map_or("Output not chosen".into(), |p| p.display().to_string());
+                ui.add(egui::Label::new(RichText::new(&path).small().color(theme::TEXT_MUTED)).truncate()).on_hover_text(path);
             });
-            ui.horizontal(|ui| {
-                if ui.button("Choose output…").clicked() {
-                    self.output = match self.format.extension() {
-                        Some(ext) => crate::settings::dialog(crate::settings::Folder::Images)
-                            .add_filter(self.format.label(), &[ext])
-                            .set_file_name(format!("dance.{ext}"))
-                            .save_file()
-                            .map(|p| p.with_extension(ext)),
-                        None => crate::settings::dialog(crate::settings::Folder::Images).set_title("Folder for the PNG frames").pick_folder(),
-                    };
+            let ffmpeg = *self.ffmpeg.get_or_insert_with(rwf_core::video::ffmpeg_available);
+            let needs_ffmpeg = self.format.needs_ffmpeg();
+            if needs_ffmpeg && !ffmpeg {
+                ui.label(RichText::new("Video files need ffmpeg in the PATH; PNG sequences work without it.").small().color(theme::WARN));
+            }
+            ui.add_space(6.0);
+            if let Some(w) = &self.worker {
+                let stopping = w.cancel.load(Ordering::Relaxed);
+                if ui
+                    .add_enabled(!stopping, egui::Button::new(if stopping { "Stopping…" } else { "Stop" }).min_size(vec2(ui.available_width(), 28.0)))
+                    .clicked()
+                {
+                    w.cancel.store(true, Ordering::Relaxed);
                 }
-                ui.add_enabled(gpu.is_some(), egui::Checkbox::new(&mut self.on_gpu, "GPU"));
-            });
-            let path = self.output.as_ref().map_or("Output not chosen".into(), |p| p.display().to_string());
-            ui.add(egui::Label::new(RichText::new(&path).small().color(theme::TEXT_MUTED)).truncate()).on_hover_text(path);
-        });
-        let ffmpeg = *self.ffmpeg.get_or_insert_with(rwf_core::video::ffmpeg_available);
-        let needs_ffmpeg = self.format.needs_ffmpeg();
-        if needs_ffmpeg && !ffmpeg {
-            ui.label(RichText::new("Video files need ffmpeg in the PATH; PNG sequences work without it.").small().color(theme::WARN));
-        }
-        ui.add_space(6.0);
-        if let Some(w) = &self.worker {
-            let stopping = w.cancel.load(Ordering::Relaxed);
-            if ui
-                .add_enabled(!stopping, egui::Button::new(if stopping { "Stopping…" } else { "Stop" }).min_size(vec2(ui.available_width(), 28.0)))
+                if let Some((done, total)) = self.progress {
+                    ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!("Frame {done} / {total}")));
+                }
+            } else if ui
+                .add_enabled(
+                    !self.project.performance.is_empty() && self.output.is_some() && (ffmpeg || !needs_ffmpeg),
+                    egui::Button::new(RichText::new(format!("{}  Render video", icons::FILM_STRIP)).strong())
+                        .fill(theme::ACCENT_DIM)
+                        .min_size(vec2(ui.available_width(), 30.0)),
+                )
                 .clicked()
             {
-                w.cancel.store(true, Ordering::Relaxed);
+                self.start_export(if self.on_gpu { gpu.clone() } else { None });
             }
-            if let Some((done, total)) = self.progress {
-                ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!("Frame {done} / {total}")));
+            if self.worker.is_none()
+                && ui
+                    .add_enabled(!self.project.performance.is_empty(), egui::Button::new("Save as flames…").min_size(vec2(ui.available_width(), 24.0)))
+                    .on_hover_text("One flame file per frame of the recorded show (name00001.flame, …), e.g. to render them elsewhere")
+                    .clicked()
+            {
+                self.start_flame_export();
             }
-        } else if ui
-            .add_enabled(
-                !self.project.performance.is_empty() && self.output.is_some() && (ffmpeg || !needs_ffmpeg),
-                egui::Button::new(RichText::new(format!("{}  Render video", icons::FILM_STRIP)).strong())
-                    .fill(theme::ACCENT_DIM)
-                    .min_size(vec2(ui.available_width(), 30.0)),
-            )
-            .clicked()
-        {
-            self.start_export(if self.on_gpu { gpu.clone() } else { None });
-        }
-        if self.worker.is_none()
-            && ui
-                .add_enabled(!self.project.performance.is_empty(), egui::Button::new("Save as flames…").min_size(vec2(ui.available_width(), 24.0)))
-                .on_hover_text("One flame file per frame of the recorded show (name00001.flame, …), e.g. to render them elsewhere")
-                .clicked()
-        {
-            self.start_flame_export();
         }
         if let Some(s) = &self.status {
             ui.add_space(4.0);
@@ -774,39 +780,40 @@ impl DanceView {
     }
 
     fn balancing_panel(&mut self, ui: &mut Ui) {
-        theme::section_label(ui, "Color balancing");
-        let mut remove = None;
-        for (i, b) in self.project.balancing.iter_mut().enumerate() {
-            egui::Frame::new().fill(theme::SURFACE).corner_radius(6).inner_margin(6).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("Balancing {}", i + 1)).color(theme::TEXT));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if widgets::icon_button(ui, icons::X, "Remove").clicked() {
-                            remove = Some(i);
+        if widgets::section(ui, "Color balancing", false).open {
+            let mut remove = None;
+            for (i, b) in self.project.balancing.iter_mut().enumerate() {
+                egui::Frame::new().fill(theme::SURFACE).corner_radius(6).inner_margin(6).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("Balancing {}", i + 1)).color(theme::TEXT));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if widgets::icon_button(ui, icons::X, "Remove").clicked() {
+                                remove = Some(i);
+                            }
+                        });
+                    });
+                    grid(ui, &format!("dance-balance-{i}"), |ui| {
+                        for (label, v) in [("Red", &mut b.red), ("Green", &mut b.green), ("Blue", &mut b.blue)] {
+                            widgets::label(ui, label);
+                            widgets::reset_on_double_click(ui.add(egui::Slider::new(v, -255..=255)), v, 0);
+                            ui.end_row();
                         }
+                        widgets::drag(ui, "Start (s)", &mut b.start, 0.1);
+                        widgets::drag(ui, "End (s)", &mut b.end, 0.1).on_hover_text("0 = until the end");
                     });
                 });
-                grid(ui, &format!("dance-balance-{i}"), |ui| {
-                    for (label, v) in [("Red", &mut b.red), ("Green", &mut b.green), ("Blue", &mut b.blue)] {
-                        widgets::label(ui, label);
-                        widgets::reset_on_double_click(ui.add(egui::Slider::new(v, -255..=255)), v, 0);
-                        ui.end_row();
-                    }
-                    widgets::drag(ui, "Start (s)", &mut b.start, 0.1);
-                    widgets::drag(ui, "End (s)", &mut b.end, 0.1).on_hover_text("0 = until the end");
-                });
-            });
-            ui.add_space(2.0);
-        }
-        if let Some(i) = remove {
-            self.project.balancing.remove(i);
-        }
-        if ui
-            .button(format!("{} Balancing", icons::PLUS))
-            .on_hover_text("Shifts the red, green and blue of the gradients of all flames while active (JWildfire's balancing preprocessor)")
-            .clicked()
-        {
-            self.project.balancing.push(Default::default());
+                ui.add_space(2.0);
+            }
+            if let Some(i) = remove {
+                self.project.balancing.remove(i);
+            }
+            if ui
+                .button(format!("{} Balancing", icons::PLUS))
+                .on_hover_text("Shifts the red, green and blue of the gradients of all flames while active (JWildfire's balancing preprocessor)")
+                .clicked()
+            {
+                self.project.balancing.push(Default::default());
+            }
         }
     }
 

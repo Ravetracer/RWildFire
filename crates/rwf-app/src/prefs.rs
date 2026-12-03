@@ -79,6 +79,8 @@ pub struct Prefs {
     pub controls: crate::settings::ControlStyle,
     /// UI font size in percent of the built-in sizes.
     pub font_percent: u32,
+    /// Keys of the closed panel sections (`widgets::section`).
+    pub closed_sections: Vec<String>,
 }
 
 /// A set of variations the random generators may use (JWildfire's variation profiles, by
@@ -131,6 +133,7 @@ impl Default for Prefs {
             free_cores: 0,
             controls: Default::default(),
             font_percent: 100,
+            closed_sections: Vec::new(),
         }
     }
 }
@@ -193,6 +196,7 @@ impl Prefs {
                 "batch_refresh" => p.batch_refresh = crate::explorer::RefreshMode::parse(v),
                 "browser_dir" => p.browser_dir = v.to_string(),
                 "grid_size" => p.grid_size = v.parse::<f64>().ok().filter(|g| *g > 0.0).unwrap_or(p.grid_size),
+                "closed_sections" => p.closed_sections = v.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
                 "font_size" => {
                     p.font_percent = v.parse::<u32>().map(|n| n.clamp(*theme::FONT_PERCENT_RANGE.start(), *theme::FONT_PERCENT_RANGE.end())).unwrap_or(p.font_percent)
                 }
@@ -240,6 +244,7 @@ impl Prefs {
         text += &format!("control_shape = {}\ncontrol_color = {}\ncontrol_numbers = {}\ncontrol_shadows = {}\n", c.shape.as_str(), c.color, c.numbers, c.shadows);
         text += &format!("batch_size = {}\nbatch_refresh = {}\n", self.batch_size, self.batch_refresh.as_str());
         text += &format!("font_size = {}\n", self.font_percent);
+        text += &format!("closed_sections = {}\n", self.closed_sections.join(","));
         std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(path)
     }
@@ -483,111 +488,119 @@ impl PrefsWindow {
         egui::Window::new("Preferences").open(&mut open).default_width(420.0).resizable(false).collapsible(false).show(ctx, |ui| {
             let h = ctx.content_rect().height() - 120.0;
             egui::ScrollArea::vertical().max_height(h).min_scrolled_height(h).show(ui, |ui| {
-                theme::section_label(ui, "Appearance");
-                widgets::grid(ui, "prefs-appearance", |ui| {
-                    widgets::label(ui, "Font size");
-                    ui.horizontal(|ui| {
-                        ui.add(egui::DragValue::new(&mut prefs.font_percent).range(theme::FONT_PERCENT_RANGE).suffix(" %"))
-                            .on_hover_text("Size of all texts in the user interface, in percent of the built-in size (100 %). Drag or type a value.");
-                        if ui.add_enabled(prefs.font_percent != 100, egui::Button::new("Reset").small()).on_hover_text("Back to 100 %").clicked() {
-                            prefs.font_percent = 100;
-                        }
-                    });
-                    ui.end_row();
-                });
-                ui.label(
-                    RichText::new("Other font sizes than 100 % can lead to UI glitches: texts may be cut off, overlap or not fit their controls.")
-                        .small()
-                        .color(theme::WARN),
-                );
-                theme::section_label(ui, "Denoiser");
-                ui.checkbox(&mut prefs.always_denoise, "Always denoise")
-                    .on_hover_text("Every flame that comes into the editor without a denoiser (new, random, Explore, MutaGen, opened files) gets the settings below, so saved images and renders are denoised. The canvas shows it only with \"Denoised\". Flames that already have a denoiser keep theirs.");
-                ui.add_enabled_ui(prefs.always_denoise, |ui| {
-                    widgets::grid(ui, "prefs-denoise", |ui| {
-                        widgets::label(ui, "AI denoiser");
-                        egui::ComboBox::from_id_salt("prefs-denoiser").selected_text(prefs.denoiser.label()).show_ui(ui, |ui| {
-                            for d in Denoiser::ALL.iter().filter(|d| **d != Denoiser::None) {
-                                ui.selectable_value(&mut prefs.denoiser, *d, d.label());
+                if widgets::section(ui, "Appearance", false).open {
+                    widgets::grid(ui, "prefs-appearance", |ui| {
+                        widgets::label(ui, "Font size");
+                        ui.horizontal(|ui| {
+                            ui.add(egui::DragValue::new(&mut prefs.font_percent).range(theme::FONT_PERCENT_RANGE).suffix(" %"))
+                                .on_hover_text("Size of all texts in the user interface, in percent of the built-in size (100 %). Drag or type a value.");
+                            if ui.add_enabled(prefs.font_percent != 100, egui::Button::new("Reset").small()).on_hover_text("Back to 100 %").clicked() {
+                                prefs.font_percent = 100;
                             }
                         });
                         ui.end_row();
-                        widgets::slider(ui, "Blend", &mut prefs.blend, 0.0..=1.0, rwf_core::Flame::default().post_denoiser_blend).on_hover_text("Mixes the original image back in (0 = fully denoised)");
                     });
-                    match denoise::backend() {
-                        Ok(b) => ui.label(RichText::new(format!("Denoiser found: {b}")).small().color(theme::TEXT_MUTED)),
-                        Err(e) => ui.label(RichText::new(format!("{e}; flames get the setting, but images stay un-denoised")).small().color(theme::WARN)),
+                    ui.label(
+                        RichText::new("Other font sizes than 100 % can lead to UI glitches: texts may be cut off, overlap or not fit their controls.")
+                            .small()
+                            .color(theme::WARN),
+                    );
+                }
+                if widgets::section(ui, "Denoiser", false).open {
+                    ui.checkbox(&mut prefs.always_denoise, "Always denoise")
+                        .on_hover_text("Every flame that comes into the editor without a denoiser (new, random, Explore, MutaGen, opened files) gets the settings below, so saved images and renders are denoised. The canvas shows it only with \"Denoised\". Flames that already have a denoiser keep theirs.");
+                    ui.add_enabled_ui(prefs.always_denoise, |ui| {
+                        widgets::grid(ui, "prefs-denoise", |ui| {
+                            widgets::label(ui, "AI denoiser");
+                            egui::ComboBox::from_id_salt("prefs-denoiser").selected_text(prefs.denoiser.label()).show_ui(ui, |ui| {
+                                for d in Denoiser::ALL.iter().filter(|d| **d != Denoiser::None) {
+                                    ui.selectable_value(&mut prefs.denoiser, *d, d.label());
+                                }
+                            });
+                            ui.end_row();
+                            widgets::slider(ui, "Blend", &mut prefs.blend, 0.0..=1.0, rwf_core::Flame::default().post_denoiser_blend).on_hover_text("Mixes the original image back in (0 = fully denoised)");
+                        });
+                        match denoise::backend() {
+                            Ok(b) => ui.label(RichText::new(format!("Denoiser found: {b}")).small().color(theme::TEXT_MUTED)),
+                            Err(e) => ui.label(RichText::new(format!("{e}; flames get the setting, but images stay un-denoised")).small().color(theme::WARN)),
+                        };
+                    });
+                }
+                if widgets::section(ui, "Editor", false).open {
+                    widgets::grid(ui, "prefs-editor", |ui| {
+                        widgets::label(ui, "Double-click");
+                        egui::ComboBox::from_id_salt("prefs-dblclick").selected_text(prefs.double_click.label()).show_ui(ui, |ui| {
+                            for d in crate::canvas::DoubleClick::ALL {
+                                ui.selectable_value(&mut prefs.double_click, d, d.label());
+                            }
+                        })
+                        .response
+                        .on_hover_text("What a double-click on the canvas does");
+                        ui.end_row();
+                        widgets::label(ui, "Preview quality");
+                        ui.add(egui::DragValue::new(&mut prefs.preview_quality).range(10.0..=5000.0).max_decimals(0))
+                            .on_hover_text("The editor preview renders up to this quality (Render tab › Target quality changes it for the session)");
+                        ui.end_row();
+                        widgets::label(ui, "Preview time limit");
+                        ui.add(egui::DragValue::new(&mut prefs.preview_seconds).range(0.0..=3600.0).suffix(" s").max_decimals(0))
+                            .on_hover_text("The preview stops refining after this many seconds; 0 = no limit");
+                        ui.end_row();
+                        widgets::label(ui, "Free CPU cores");
+                        ui.add(egui::DragValue::new(&mut prefs.free_cores).range(0..=256)).on_hover_text(format!(
+                            "CPU cores the renderers leave free for other programs ({} of {} cores used)",
+                            crate::settings::cpu_threads_for(prefs.free_cores),
+                            std::thread::available_parallelism().map_or(4, |n| n.get())
+                        ));
+                        ui.end_row();
+                        widgets::label(ui, "Grid spacing");
+                        ui.add(egui::DragValue::new(&mut prefs.grid_size).speed(0.01).range(0.01..=100.0)).on_hover_text("Default spacing of the canvas grid (View › Grid)");
+                        ui.end_row();
+                    });
+                    crate::settings::controls_ui(ui, &mut prefs.controls);
+                }
+                if widgets::section(ui, "New flames", false).open {
+                    crate::settings::new_flame_ui(ui, &mut prefs.new_flame);
+                }
+                if widgets::section(ui, "Folders", false).open {
+                    crate::settings::folders_ui(ui, &mut prefs.folders);
+                }
+                if widgets::section(ui, "Random flames", false).open {
+                    widgets::grid(ui, "prefs-batch", |ui| {
+                        widgets::label(ui, "Batch size");
+                        ui.add(egui::DragValue::new(&mut prefs.batch_size).range(1..=64)).on_hover_text("Flames per \"New batch\" in Explore › Random");
+                        ui.end_row();
+                        widgets::label(ui, "New batches");
+                        egui::ComboBox::from_id_salt("prefs-batch-refresh").selected_text(prefs.batch_refresh.label()).show_ui(ui, |ui| {
+                            for r in crate::explorer::RefreshMode::ALL {
+                                ui.selectable_value(&mut prefs.batch_refresh, r, r.label());
+                            }
+                        })
+                        .response
+                        .on_hover_text("Where a new random batch goes in the Explore strip (JWildfire's random batch refresh type)");
+                        ui.end_row();
+                    });
+                    profiles_ui(ui, prefs, &mut self.profile_search);
+                }
+                if widgets::section(ui, "Render profiles", false).open {
+                    render_profiles_ui(ui, &mut prefs.render_profiles);
+                }
+                if widgets::section(ui, "Quick save", false).open {
+                    ui.horizontal(|ui| {
+                        let shown = prefs.quick_save_folder().map(|p| p.display().to_string()).unwrap_or_default();
+                        if ui.button("Folder…").on_hover_text("Where File › Quick save puts its flames (qsave_<date>_<number>.flame)").clicked()
+                            && let Some(p) = rfd::FileDialog::new().pick_folder()
+                        {
+                            prefs.quick_save_dir = p.to_string_lossy().to_string();
+                        }
+                        ui.label(RichText::new(shown).small().color(theme::TEXT_MUTED));
+                    });
+                    ui.add_space(6.0);
+                    match &self.status {
+                        Some(Ok(p)) => ui.label(RichText::new(format!("Saved to {}", p.display())).small().color(theme::TEXT_MUTED)),
+                        Some(Err(e)) => ui.label(RichText::new(format!("Could not save preferences: {e}")).small().color(theme::WARN)),
+                        None => ui.label(RichText::new("Changes are saved right away.").small().color(theme::TEXT_MUTED)),
                     };
-                });
-                theme::section_label(ui, "Editor");
-                widgets::grid(ui, "prefs-editor", |ui| {
-                    widgets::label(ui, "Double-click");
-                    egui::ComboBox::from_id_salt("prefs-dblclick").selected_text(prefs.double_click.label()).show_ui(ui, |ui| {
-                        for d in crate::canvas::DoubleClick::ALL {
-                            ui.selectable_value(&mut prefs.double_click, d, d.label());
-                        }
-                    })
-                    .response
-                    .on_hover_text("What a double-click on the canvas does");
-                    ui.end_row();
-                    widgets::label(ui, "Preview quality");
-                    ui.add(egui::DragValue::new(&mut prefs.preview_quality).range(10.0..=5000.0).max_decimals(0))
-                        .on_hover_text("The editor preview renders up to this quality (Render tab › Target quality changes it for the session)");
-                    ui.end_row();
-                    widgets::label(ui, "Preview time limit");
-                    ui.add(egui::DragValue::new(&mut prefs.preview_seconds).range(0.0..=3600.0).suffix(" s").max_decimals(0))
-                        .on_hover_text("The preview stops refining after this many seconds; 0 = no limit");
-                    ui.end_row();
-                    widgets::label(ui, "Free CPU cores");
-                    ui.add(egui::DragValue::new(&mut prefs.free_cores).range(0..=256)).on_hover_text(format!(
-                        "CPU cores the renderers leave free for other programs ({} of {} cores used)",
-                        crate::settings::cpu_threads_for(prefs.free_cores),
-                        std::thread::available_parallelism().map_or(4, |n| n.get())
-                    ));
-                    ui.end_row();
-                    widgets::label(ui, "Grid spacing");
-                    ui.add(egui::DragValue::new(&mut prefs.grid_size).speed(0.01).range(0.01..=100.0)).on_hover_text("Default spacing of the canvas grid (View › Grid)");
-                    ui.end_row();
-                });
-                crate::settings::controls_ui(ui, &mut prefs.controls);
-                theme::section_label(ui, "New flames");
-                crate::settings::new_flame_ui(ui, &mut prefs.new_flame);
-                theme::section_label(ui, "Folders");
-                crate::settings::folders_ui(ui, &mut prefs.folders);
-                theme::section_label(ui, "Random flames");
-                widgets::grid(ui, "prefs-batch", |ui| {
-                    widgets::label(ui, "Batch size");
-                    ui.add(egui::DragValue::new(&mut prefs.batch_size).range(1..=64)).on_hover_text("Flames per \"New batch\" in Explore › Random");
-                    ui.end_row();
-                    widgets::label(ui, "New batches");
-                    egui::ComboBox::from_id_salt("prefs-batch-refresh").selected_text(prefs.batch_refresh.label()).show_ui(ui, |ui| {
-                        for r in crate::explorer::RefreshMode::ALL {
-                            ui.selectable_value(&mut prefs.batch_refresh, r, r.label());
-                        }
-                    })
-                    .response
-                    .on_hover_text("Where a new random batch goes in the Explore strip (JWildfire's random batch refresh type)");
-                    ui.end_row();
-                });
-                profiles_ui(ui, prefs, &mut self.profile_search);
-                theme::section_label(ui, "Render profiles");
-                render_profiles_ui(ui, &mut prefs.render_profiles);
-                theme::section_label(ui, "Quick save");
-                ui.horizontal(|ui| {
-                    let shown = prefs.quick_save_folder().map(|p| p.display().to_string()).unwrap_or_default();
-                    if ui.button("Folder…").on_hover_text("Where File › Quick save puts its flames (qsave_<date>_<number>.flame)").clicked()
-                        && let Some(p) = rfd::FileDialog::new().pick_folder()
-                    {
-                        prefs.quick_save_dir = p.to_string_lossy().to_string();
-                    }
-                    ui.label(RichText::new(shown).small().color(theme::TEXT_MUTED));
-                });
-                ui.add_space(6.0);
-                match &self.status {
-                    Some(Ok(p)) => ui.label(RichText::new(format!("Saved to {}", p.display())).small().color(theme::TEXT_MUTED)),
-                    Some(Err(e)) => ui.label(RichText::new(format!("Could not save preferences: {e}")).small().color(theme::WARN)),
-                    None => ui.label(RichText::new("Changes are saved right away.").small().color(theme::TEXT_MUTED)),
-                };
+                }
             });
         });
         self.open = open;

@@ -39,48 +39,49 @@ pub struct MixerState {
 }
 
 pub fn section(ui: &mut Ui, mixer: &mut ChannelMixer, st: &mut MixerState) {
-    theme::section_label(ui, "Channel mixer");
-    grid(ui, "mixer", |ui| {
-        widgets::label(ui, "Mode");
-        egui::ComboBox::from_id_salt("mixer-mode").selected_text(mixer.mode.label()).show_ui(ui, |ui| {
-            for m in MixerMode::ALL {
-                ui.selectable_value(&mut mixer.mode, m, m.label());
-            }
-        });
-        ui.end_row();
-    });
-    let curves = mixer.mode.curves();
-    if curves.is_empty() {
-        return;
-    }
-    if !curves.contains(&st.curve) {
-        st.curve = curves[0];
-        st.drag = None;
-    }
-    if curves.len() > 1 {
-        ui.horizontal_wrapped(|ui| {
-            for &i in curves {
-                let (from, to) = CURVE_CHANNELS[i];
-                if ui.selectable_label(st.curve == i, format!("{from} {} {to}", crate::icons::ARROW_RIGHT)).clicked() {
-                    st.curve = i;
-                    st.drag = None;
+    if widgets::section(ui, "Channel mixer", false).open {
+        grid(ui, "mixer", |ui| {
+            widgets::label(ui, "Mode");
+            egui::ComboBox::from_id_salt("mixer-mode").selected_text(mixer.mode.label()).show_ui(ui, |ui| {
+                for m in MixerMode::ALL {
+                    ui.selectable_value(&mut mixer.mode, m, m.label());
                 }
-            }
+            });
+            ui.end_row();
         });
-    }
-    let curve = &mut mixer.curves[st.curve];
-    curve_editor(ui, curve, &mut st.drag, curve_color(st.curve));
-    ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt("mixer-interp").selected_text(interp_label(curve.interpolation)).width(80.0).show_ui(ui, |ui| {
-            for m in [CurveInterpolation::Spline, CurveInterpolation::Bezier, CurveInterpolation::Linear] {
-                ui.selectable_value(&mut curve.interpolation, m, interp_label(m));
-            }
-        });
-        if ui.small_button("Reset").clicked() {
-            *curve = Curve::standard(st.curve % 4 == 0);
+        let curves = mixer.mode.curves();
+        if curves.is_empty() {
+            return;
         }
-    });
-    ui.label(egui::RichText::new("Click to add a point, right-click a point to remove it.").small().color(theme::TEXT_MUTED));
+        if !curves.contains(&st.curve) {
+            st.curve = curves[0];
+            st.drag = None;
+        }
+        if curves.len() > 1 {
+            ui.horizontal_wrapped(|ui| {
+                for &i in curves {
+                    let (from, to) = CURVE_CHANNELS[i];
+                    if ui.selectable_label(st.curve == i, format!("{from} {} {to}", crate::icons::ARROW_RIGHT)).clicked() {
+                        st.curve = i;
+                        st.drag = None;
+                    }
+                }
+            });
+        }
+        let curve = &mut mixer.curves[st.curve];
+        curve_editor(ui, curve, &mut st.drag, curve_color(st.curve));
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("mixer-interp").selected_text(interp_label(curve.interpolation)).width(80.0).show_ui(ui, |ui| {
+                for m in [CurveInterpolation::Spline, CurveInterpolation::Bezier, CurveInterpolation::Linear] {
+                    ui.selectable_value(&mut curve.interpolation, m, interp_label(m));
+                }
+            });
+            if ui.small_button("Reset").clicked() {
+                *curve = Curve::standard(st.curve % 4 == 0);
+            }
+        });
+        ui.label(egui::RichText::new("Click to add a point, right-click a point to remove it.").small().color(theme::TEXT_MUTED));
+    }
 }
 
 pub(super) fn interp_label(m: CurveInterpolation) -> &'static str {

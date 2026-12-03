@@ -93,6 +93,7 @@ impl RwfApp {
         crate::icons::install(&cc.egui_ctx);
         let prefs = crate::prefs::Prefs::load();
         theme::apply(&cc.egui_ctx, prefs.font_percent);
+        crate::ui::widgets::set_closed_sections(&prefs.closed_sections);
         let mut rng = Rng::from_entropy();
         let flame = prefs.adopt(generate(Generator::Classic, &mut rng));
         let mut app = Self {
@@ -521,6 +522,12 @@ impl eframe::App for RwfApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.handle_close_request(&ctx);
+        // Sections opened or closed since the last frame: keep them in the preferences.
+        let closed = crate::ui::widgets::closed_sections();
+        if closed != self.prefs.closed_sections {
+            self.prefs.closed_sections = closed;
+            self.save_prefs();
+        }
 
         // Dropped files
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());

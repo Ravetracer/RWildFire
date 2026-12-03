@@ -401,45 +401,46 @@ impl FlameBrowser {
             ui.label(RichText::new(r.display().to_string()).small().color(theme::TEXT_MUTED)).on_hover_text(r.display().to_string());
         }
         ui.add_space(6.0);
-        theme::section_label(ui, "Changed");
-        // month → days, newest first (entries are sorted)
-        let mut months: Vec<(String, Vec<(String, usize)>, usize)> = Vec::new();
-        for e in &self.entries {
-            if months.last().is_none_or(|m| m.0 != e.month()) {
-                months.push((e.month().to_string(), Vec::new(), 0));
+        if crate::ui::widgets::section(ui, "Changed", false).open {
+            // month → days, newest first (entries are sorted)
+            let mut months: Vec<(String, Vec<(String, usize)>, usize)> = Vec::new();
+            for e in &self.entries {
+                if months.last().is_none_or(|m| m.0 != e.month()) {
+                    months.push((e.month().to_string(), Vec::new(), 0));
+                }
+                let m = months.last_mut().unwrap();
+                m.2 += 1;
+                if m.1.last().is_none_or(|d| d.0 != e.day()) {
+                    m.1.push((e.day().to_string(), 0));
+                }
+                m.1.last_mut().unwrap().1 += 1;
             }
-            let m = months.last_mut().unwrap();
-            m.2 += 1;
-            if m.1.last().is_none_or(|d| d.0 != e.day()) {
-                m.1.push((e.day().to_string(), 0));
-            }
-            m.1.last_mut().unwrap().1 += 1;
-        }
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.selectable_value(&mut self.group, Group::All, format!("All flames ({})", self.entries.len()));
-            for (month, days, n) in months {
-                let open = self.expanded.contains(&month);
-                ui.horizontal(|ui| {
-                    let caret = if open { icons::CARET_DOWN } else { icons::CARET_RIGHT };
-                    if ui.add(egui::Button::new(caret).frame(false)).clicked() {
-                        if open {
-                            self.expanded.remove(&month);
-                        } else {
-                            self.expanded.insert(month.clone());
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.selectable_value(&mut self.group, Group::All, format!("All flames ({})", self.entries.len()));
+                for (month, days, n) in months {
+                    let open = self.expanded.contains(&month);
+                    ui.horizontal(|ui| {
+                        let caret = if open { icons::CARET_DOWN } else { icons::CARET_RIGHT };
+                        if ui.add(egui::Button::new(caret).frame(false)).clicked() {
+                            if open {
+                                self.expanded.remove(&month);
+                            } else {
+                                self.expanded.insert(month.clone());
+                            }
+                        }
+                        ui.selectable_value(&mut self.group, Group::Month(month.clone()), format!("{month} ({n})"));
+                    });
+                    if open {
+                        for (day, n) in days {
+                            ui.horizontal(|ui| {
+                                ui.add_space(28.0);
+                                ui.selectable_value(&mut self.group, Group::Day(day.clone()), format!("{day} ({n})"));
+                            });
                         }
                     }
-                    ui.selectable_value(&mut self.group, Group::Month(month.clone()), format!("{month} ({n})"));
-                });
-                if open {
-                    for (day, n) in days {
-                        ui.horizontal(|ui| {
-                            ui.add_space(28.0);
-                            ui.selectable_value(&mut self.group, Group::Day(day.clone()), format!("{day} ({n})"));
-                        });
-                    }
                 }
-            }
-        });
+            });
+        }
     }
 
     fn grid(&mut self, ui: &mut Ui, action: &mut Option<BrowserAction>) {
@@ -621,9 +622,11 @@ impl FlameBrowser {
     }
 
     fn details(&mut self, ui: &mut Ui, action: &mut Option<BrowserAction>) {
-        theme::section_label(ui, "Flame");
+        let flame_open = crate::ui::widgets::section(ui, "Flame", false).open;
         let Some(i) = self.selected.filter(|&i| i < self.entries.len()) else {
-            ui.label(RichText::new("Click a thumbnail to select it.").color(theme::TEXT_MUTED));
+            if flame_open {
+                ui.label(RichText::new("Click a thumbnail to select it.").color(theme::TEXT_MUTED));
+            }
             return;
         };
         let (path, date, present) = {
@@ -631,67 +634,72 @@ impl FlameBrowser {
             (e.path.clone(), e.date.clone(), e.present())
         };
         let w = ui.available_width();
-        match self.cache.get(&path).map(|c| &c.thumb) {
-            Some(Thumb::Done { texture, flames }) => {
-                ui.add(egui::Image::new(texture).fit_to_exact_size(vec2(w, w * THUMB_H as f32 / THUMB_W as f32)).corner_radius(6));
-                if *flames > 1 {
-                    ui.label(RichText::new(format!("{flames} flames in the file")).color(theme::TEXT_MUTED));
+        if flame_open {
+            match self.cache.get(&path).map(|c| &c.thumb) {
+                Some(Thumb::Done { texture, flames }) => {
+                    ui.add(egui::Image::new(texture).fit_to_exact_size(vec2(w, w * THUMB_H as f32 / THUMB_W as f32)).corner_radius(6));
+                    if *flames > 1 {
+                        ui.label(RichText::new(format!("{flames} flames in the file")).color(theme::TEXT_MUTED));
+                    }
                 }
+                Some(Thumb::Failed(e)) => {
+                    ui.label(RichText::new(format!("Could not render: {e}")).color(theme::WARN));
+                }
+                _ => {}
             }
-            Some(Thumb::Failed(e)) => {
-                ui.label(RichText::new(format!("Could not render: {e}")).color(theme::WARN));
+            ui.label(RichText::new(self.entries[i].name()).strong().color(theme::TEXT));
+            if let Some(dir) = path.parent() {
+                ui.label(RichText::new(dir.display().to_string()).small().color(theme::TEXT_MUTED));
             }
-            _ => {}
+            ui.label(RichText::new(format!("Changed {date} UTC")).small().color(theme::TEXT_MUTED));
+            ui.add_space(8.0);
         }
-        ui.label(RichText::new(self.entries[i].name()).strong().color(theme::TEXT));
-        if let Some(dir) = path.parent() {
-            ui.label(RichText::new(dir.display().to_string()).small().color(theme::TEXT_MUTED));
-        }
-        ui.label(RichText::new(format!("Changed {date} UTC")).small().color(theme::TEXT_MUTED));
-        ui.add_space(8.0);
 
         ui.add_enabled_ui(present, |ui| {
             let full = |ui: &mut Ui, text: &str| ui.add_sized([w, 26.0], egui::Button::new(text));
-            if full(ui, "Open in the editor").on_hover_text("Loads the flame (all flames of the file, in Explore › File). Double-click or Enter does the same.").clicked() {
-                *action = Some(BrowserAction::Open(path.clone()));
-            }
-            if full(ui, "To the batch renderer").on_hover_text("Adds the flames of the file to the batch renderer's queue").clicked() {
-                *action = Some(BrowserAction::ToBatch(path.clone()));
-            }
-            if full(ui, "To the mesh generator").on_hover_text("Uses the (first) flame in the mesh generator").clicked() {
-                *action = Some(BrowserAction::ToMesh(path.clone()));
+            if flame_open {
+                if full(ui, "Open in the editor").on_hover_text("Loads the flame (all flames of the file, in Explore › File). Double-click or Enter does the same.").clicked() {
+                    *action = Some(BrowserAction::Open(path.clone()));
+                }
+                if full(ui, "To the batch renderer").on_hover_text("Adds the flames of the file to the batch renderer's queue").clicked() {
+                    *action = Some(BrowserAction::ToBatch(path.clone()));
+                }
+                if full(ui, "To the mesh generator").on_hover_text("Uses the (first) flame in the mesh generator").clicked() {
+                    *action = Some(BrowserAction::ToMesh(path.clone()));
+                }
             }
 
-            theme::section_label(ui, "File");
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.rename).desired_width(w - 80.0));
-                if ui.button("Rename").on_hover_text("Renames the file (in its folder)").clicked() {
-                    self.rename_selected(i);
-                }
-            });
-            ui.horizontal(|ui| {
-                if ui.button("Copy to…").on_hover_text("Copies the file to another folder or name").clicked() {
-                    self.transfer(i, false);
-                }
-                if ui.button("Move to…").on_hover_text("Moves the file to another folder or name").clicked() {
-                    self.transfer(i, true);
-                }
-                if ui.button("Delete…").on_hover_text("Deletes the file permanently (Delete key)").clicked() {
-                    self.confirm_delete = true;
-                }
-            });
-            if self.confirm_delete {
-                egui::Frame::new().fill(theme::SURFACE).corner_radius(6).inner_margin(8).show(ui, |ui| {
-                    ui.label(RichText::new("Delete this file permanently? This cannot be undone.").color(theme::WARN));
-                    ui.horizontal(|ui| {
-                        if ui.button("Delete").clicked() {
-                            self.delete(i);
-                        }
-                        if ui.button("Cancel").clicked() {
-                            self.confirm_delete = false;
-                        }
-                    });
+            if crate::ui::widgets::section(ui, "File", false).open {
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.rename).desired_width(w - 80.0));
+                    if ui.button("Rename").on_hover_text("Renames the file (in its folder)").clicked() {
+                        self.rename_selected(i);
+                    }
                 });
+                ui.horizontal(|ui| {
+                    if ui.button("Copy to…").on_hover_text("Copies the file to another folder or name").clicked() {
+                        self.transfer(i, false);
+                    }
+                    if ui.button("Move to…").on_hover_text("Moves the file to another folder or name").clicked() {
+                        self.transfer(i, true);
+                    }
+                    if ui.button("Delete…").on_hover_text("Deletes the file permanently (Delete key)").clicked() {
+                        self.confirm_delete = true;
+                    }
+                });
+                if self.confirm_delete {
+                    egui::Frame::new().fill(theme::SURFACE).corner_radius(6).inner_margin(8).show(ui, |ui| {
+                        ui.label(RichText::new("Delete this file permanently? This cannot be undone.").color(theme::WARN));
+                        ui.horizontal(|ui| {
+                            if ui.button("Delete").clicked() {
+                                self.delete(i);
+                            }
+                            if ui.button("Cancel").clicked() {
+                                self.confirm_delete = false;
+                            }
+                        });
+                    });
+                }
             }
         });
         if let Some((msg, error)) = &self.status {

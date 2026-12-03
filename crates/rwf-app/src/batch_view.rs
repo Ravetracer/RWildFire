@@ -534,125 +534,128 @@ impl BatchView {
 
     fn panel(&mut self, ui: &mut Ui, gpu: bool, profiles: &crate::profiles::Profiles) {
         let running = self.is_running();
-        theme::section_label(ui, "Defaults");
+        let defaults_open = widgets::section(ui, "Defaults", false).open;
         ui.add_enabled_ui(!running, |ui| {
-            grid(ui, "batch-defaults", |ui| {
-                widgets::label(ui, "Profiles");
-                ui.horizontal(|ui| {
-                    let fixed = if self.size_kind == SizeKind::Fixed { self.fixed } else { (0, 0) };
-                    if let Some(r) = crate::profiles::resolution_combo(ui, "batch-res-profile", profiles, fixed) {
-                        self.size_kind = SizeKind::Fixed;
-                        self.fixed = (r.width, r.height);
-                    }
-                    let current = profiles.qualities.iter().find(|q| q.quality == self.settings.quality).map(|q| q.caption.as_str());
-                    if let Some(q) = crate::profiles::quality_combo(ui, "batch-qual-profile", profiles, current) {
-                        self.settings.quality = q.quality;
-                        self.settings.zbuffer = q.zbuffer;
-                    }
-                })
-                .response
-                .on_hover_text("Resolution and quality profiles (Preferences): set the size and quality below");
-                ui.end_row();
-                widgets::label(ui, "Size");
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.size_kind, SizeKind::LongEdge, "Long edge");
-                    ui.selectable_value(&mut self.size_kind, SizeKind::Fixed, "Fixed");
-                    ui.selectable_value(&mut self.size_kind, SizeKind::Flame, "Flame");
-                });
-                ui.end_row();
-                match self.size_kind {
-                    SizeKind::LongEdge => {
-                        widgets::label(ui, "");
-                        ui.horizontal(|ui| {
-                            ui.add(egui::DragValue::new(&mut self.long_edge).range(16..=rwf_gpu::batch::MAX_SIZE).suffix(" px"));
-                            for (l, n) in [("FHD", 1920u32), ("4K", 3840), ("8K", 7680)] {
-                                if ui.small_button(l).clicked() {
-                                    self.long_edge = n;
+            if defaults_open {
+                grid(ui, "batch-defaults", |ui| {
+                    widgets::label(ui, "Profiles");
+                    ui.horizontal(|ui| {
+                        let fixed = if self.size_kind == SizeKind::Fixed { self.fixed } else { (0, 0) };
+                        if let Some(r) = crate::profiles::resolution_combo(ui, "batch-res-profile", profiles, fixed) {
+                            self.size_kind = SizeKind::Fixed;
+                            self.fixed = (r.width, r.height);
+                        }
+                        let current = profiles.qualities.iter().find(|q| q.quality == self.settings.quality).map(|q| q.caption.as_str());
+                        if let Some(q) = crate::profiles::quality_combo(ui, "batch-qual-profile", profiles, current) {
+                            self.settings.quality = q.quality;
+                            self.settings.zbuffer = q.zbuffer;
+                        }
+                    })
+                    .response
+                    .on_hover_text("Resolution and quality profiles (Preferences): set the size and quality below");
+                    ui.end_row();
+                    widgets::label(ui, "Size");
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut self.size_kind, SizeKind::LongEdge, "Long edge");
+                        ui.selectable_value(&mut self.size_kind, SizeKind::Fixed, "Fixed");
+                        ui.selectable_value(&mut self.size_kind, SizeKind::Flame, "Flame");
+                    });
+                    ui.end_row();
+                    match self.size_kind {
+                        SizeKind::LongEdge => {
+                            widgets::label(ui, "");
+                            ui.horizontal(|ui| {
+                                ui.add(egui::DragValue::new(&mut self.long_edge).range(16..=rwf_gpu::batch::MAX_SIZE).suffix(" px"));
+                                for (l, n) in [("FHD", 1920u32), ("4K", 3840), ("8K", 7680)] {
+                                    if ui.small_button(l).clicked() {
+                                        self.long_edge = n;
+                                    }
                                 }
+                            });
+                            ui.end_row();
+                        }
+                        SizeKind::Fixed => {
+                            widgets::label(ui, "");
+                            ui.horizontal(|ui| {
+                                ui.add(egui::DragValue::new(&mut self.fixed.0).range(16..=rwf_gpu::batch::MAX_SIZE));
+                                ui.label("×");
+                                ui.add(egui::DragValue::new(&mut self.fixed.1).range(16..=rwf_gpu::batch::MAX_SIZE));
+                            });
+                            ui.end_row();
+                        }
+                        SizeKind::Flame => {}
+                    }
+                    widgets::label(ui, "Quality");
+                    widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut self.settings.quality, 50.0..=20000.0).logarithmic(true).max_decimals(0)), &mut self.settings.quality, rwf_gpu::batch::BatchSettings::default().quality);
+                    ui.end_row();
+                    widgets::label(ui, "Format");
+                    egui::ComboBox::from_id_salt("batch-fmt").selected_text(self.settings.format.label()).show_ui(ui, |ui| {
+                        for f in ImageFormat::ALL {
+                            ui.selectable_value(&mut self.settings.format, *f, f.label());
+                        }
+                    });
+                    ui.end_row();
+                    if self.settings.format == ImageFormat::Jpeg {
+                        widgets::label(ui, "JPEG quality");
+                        widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut self.settings.jpeg_quality, 50..=100)), &mut self.settings.jpeg_quality, rwf_gpu::batch::BatchSettings::default().jpeg_quality);
+                        ui.end_row();
+                    }
+                    widgets::label(ui, "Depth");
+                    ui.checkbox(&mut self.settings.zbuffer, "Z-buffer (16-bit PNG)");
+                    ui.end_row();
+                    widgets::label(ui, "Denoiser");
+                    ui.checkbox(&mut self.settings.denoise, "Run the flame's AI denoiser");
+                    ui.end_row();
+                    widgets::label(ui, "Animations");
+                    ui.checkbox(&mut self.settings.animations, "Render as video");
+                    ui.end_row();
+                    if self.settings.animations {
+                        let ffmpeg = *self.ffmpeg.get_or_insert_with(rwf_core::video::ffmpeg_available);
+                        if !ffmpeg && self.settings.video_format.needs_ffmpeg() {
+                            self.settings.video_format = VideoFormat::PngSequence;
+                        }
+                        widgets::label(ui, "Video format");
+                        egui::ComboBox::from_id_salt("batch-vfmt").selected_text(self.settings.video_format.label()).show_ui(ui, |ui| {
+                            for f in VideoFormat::ALL {
+                                ui.add_enabled_ui(!f.needs_ffmpeg() || ffmpeg, |ui| {
+                                    ui.selectable_value(&mut self.settings.video_format, *f, f.label());
+                                });
                             }
                         });
                         ui.end_row();
                     }
-                    SizeKind::Fixed => {
-                        widgets::label(ui, "");
-                        ui.horizontal(|ui| {
-                            ui.add(egui::DragValue::new(&mut self.fixed.0).range(16..=rwf_gpu::batch::MAX_SIZE));
-                            ui.label("×");
-                            ui.add(egui::DragValue::new(&mut self.fixed.1).range(16..=rwf_gpu::batch::MAX_SIZE));
-                        });
-                        ui.end_row();
-                    }
-                    SizeKind::Flame => {}
-                }
-                widgets::label(ui, "Quality");
-                widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut self.settings.quality, 50.0..=20000.0).logarithmic(true).max_decimals(0)), &mut self.settings.quality, rwf_gpu::batch::BatchSettings::default().quality);
-                ui.end_row();
-                widgets::label(ui, "Format");
-                egui::ComboBox::from_id_salt("batch-fmt").selected_text(self.settings.format.label()).show_ui(ui, |ui| {
-                    for f in ImageFormat::ALL {
-                        ui.selectable_value(&mut self.settings.format, *f, f.label());
-                    }
                 });
-                ui.end_row();
-                if self.settings.format == ImageFormat::Jpeg {
-                    widgets::label(ui, "JPEG quality");
-                    widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut self.settings.jpeg_quality, 50..=100)), &mut self.settings.jpeg_quality, rwf_gpu::batch::BatchSettings::default().jpeg_quality);
-                    ui.end_row();
-                }
-                widgets::label(ui, "Depth");
-                ui.checkbox(&mut self.settings.zbuffer, "Z-buffer (16-bit PNG)");
-                ui.end_row();
-                widgets::label(ui, "Denoiser");
-                ui.checkbox(&mut self.settings.denoise, "Run the flame's AI denoiser");
-                ui.end_row();
-                widgets::label(ui, "Animations");
-                ui.checkbox(&mut self.settings.animations, "Render as video");
-                ui.end_row();
-                if self.settings.animations {
-                    let ffmpeg = *self.ffmpeg.get_or_insert_with(rwf_core::video::ffmpeg_available);
-                    if !ffmpeg && self.settings.video_format.needs_ffmpeg() {
-                        self.settings.video_format = VideoFormat::PngSequence;
-                    }
-                    widgets::label(ui, "Video format");
-                    egui::ComboBox::from_id_salt("batch-vfmt").selected_text(self.settings.video_format.label()).show_ui(ui, |ui| {
-                        for f in VideoFormat::ALL {
-                            ui.add_enabled_ui(!f.needs_ffmpeg() || ffmpeg, |ui| {
-                                ui.selectable_value(&mut self.settings.video_format, *f, f.label());
-                            });
-                        }
-                    });
-                    ui.end_row();
-                }
-            });
+            }
             self.settings.size = match self.size_kind {
                 SizeKind::Flame => SizeMode::Flame,
                 SizeKind::LongEdge => SizeMode::LongEdge(self.long_edge),
                 SizeKind::Fixed => SizeMode::Fixed(self.fixed.0, self.fixed.1),
             };
 
-            theme::section_label(ui, "Output");
-            let mut next_to = self.settings.out_dir.is_none();
-            ui.radio_value(&mut next_to, true, "Next to the flame files");
-            ui.horizontal(|ui| {
-                if ui.radio(!next_to, "Folder").clicked() && self.settings.out_dir.is_none() {
-                    next_to = false;
+            if widgets::section(ui, "Output", false).open {
+                let mut next_to = self.settings.out_dir.is_none();
+                ui.radio_value(&mut next_to, true, "Next to the flame files");
+                ui.horizontal(|ui| {
+                    if ui.radio(!next_to, "Folder").clicked() && self.settings.out_dir.is_none() {
+                        next_to = false;
+                    }
+                    if ui.small_button("Choose…").clicked()
+                        && let Some(d) = crate::settings::dialog(crate::settings::Folder::Images).pick_folder()
+                    {
+                        self.settings.out_dir = Some(d);
+                        next_to = false;
+                    }
+                });
+                if next_to {
+                    self.settings.out_dir = None;
+                } else if self.settings.out_dir.is_none() {
+                    self.settings.out_dir = std::env::current_dir().ok();
                 }
-                if ui.small_button("Choose…").clicked()
-                    && let Some(d) = crate::settings::dialog(crate::settings::Folder::Images).pick_folder()
-                {
-                    self.settings.out_dir = Some(d);
-                    next_to = false;
+                if let Some(d) = &self.settings.out_dir {
+                    ui.label(RichText::new(d.display().to_string()).small().color(theme::TEXT_MUTED));
                 }
-            });
-            if next_to {
-                self.settings.out_dir = None;
-            } else if self.settings.out_dir.is_none() {
-                self.settings.out_dir = std::env::current_dir().ok();
+                ui.checkbox(&mut self.settings.overwrite, "Overwrite existing files");
             }
-            if let Some(d) = &self.settings.out_dir {
-                ui.label(RichText::new(d.display().to_string()).small().color(theme::TEXT_MUTED));
-            }
-            ui.checkbox(&mut self.settings.overwrite, "Overwrite existing files");
         });
 
         ui.add_space(10.0);
@@ -708,54 +711,55 @@ impl BatchView {
         let Some(i) = self.selected_index() else { return };
         let s = self.settings.clone();
         let e = &mut self.entries[i];
-        theme::section_label(ui, "Selected job");
-        ui.label(RichText::new(&e.job.name).color(theme::TEXT));
-        if let rwf_gpu::batch::JobSource::File { path, .. } = &e.job.source {
-            ui.label(RichText::new(path.display().to_string()).small().color(theme::TEXT_MUTED));
-        }
-        let editable = !matches!(e.state, JobState::Running(_));
-        ui.add_enabled_ui(editable, |ui| {
-            grid(ui, "batch-job", |ui| {
-                widgets::label(ui, "Size");
-                ui.horizontal(|ui| {
-                    let mut custom = e.job.width.is_some();
-                    if ui.checkbox(&mut custom, "").on_hover_text("Own size for this job").changed() {
-                        let (w, h) = e.job.size_for(e.flame_size.0, e.flame_size.1, &s);
-                        (e.job.width, e.job.height) = if custom { (Some(w), Some(h)) } else { (None, None) };
-                    }
-                    if let (Some(w), Some(h)) = (e.job.width.as_mut(), e.job.height.as_mut()) {
-                        ui.add(egui::DragValue::new(w).range(16..=rwf_gpu::batch::MAX_SIZE));
-                        ui.label("×");
-                        ui.add(egui::DragValue::new(h).range(16..=rwf_gpu::batch::MAX_SIZE));
-                    } else {
-                        ui.label(RichText::new("default").color(theme::TEXT_MUTED));
-                    }
-                });
-                ui.end_row();
-                widgets::label(ui, "Quality");
-                ui.horizontal(|ui| {
-                    let mut custom = e.job.quality.is_some();
-                    if ui.checkbox(&mut custom, "").on_hover_text("Own quality for this job").changed() {
-                        e.job.quality = custom.then_some(s.quality);
-                    }
-                    match e.job.quality.as_mut() {
-                        Some(q) => {
-                            ui.add(egui::DragValue::new(q).range(1.0..=1.0e6).speed(10.0));
+        if widgets::section(ui, "Selected job", false).open {
+            ui.label(RichText::new(&e.job.name).color(theme::TEXT));
+            if let rwf_gpu::batch::JobSource::File { path, .. } = &e.job.source {
+                ui.label(RichText::new(path.display().to_string()).small().color(theme::TEXT_MUTED));
+            }
+            let editable = !matches!(e.state, JobState::Running(_));
+            ui.add_enabled_ui(editable, |ui| {
+                grid(ui, "batch-job", |ui| {
+                    widgets::label(ui, "Size");
+                    ui.horizontal(|ui| {
+                        let mut custom = e.job.width.is_some();
+                        if ui.checkbox(&mut custom, "").on_hover_text("Own size for this job").changed() {
+                            let (w, h) = e.job.size_for(e.flame_size.0, e.flame_size.1, &s);
+                            (e.job.width, e.job.height) = if custom { (Some(w), Some(h)) } else { (None, None) };
                         }
-                        None => {
+                        if let (Some(w), Some(h)) = (e.job.width.as_mut(), e.job.height.as_mut()) {
+                            ui.add(egui::DragValue::new(w).range(16..=rwf_gpu::batch::MAX_SIZE));
+                            ui.label("×");
+                            ui.add(egui::DragValue::new(h).range(16..=rwf_gpu::batch::MAX_SIZE));
+                        } else {
                             ui.label(RichText::new("default").color(theme::TEXT_MUTED));
                         }
-                    }
+                    });
+                    ui.end_row();
+                    widgets::label(ui, "Quality");
+                    ui.horizontal(|ui| {
+                        let mut custom = e.job.quality.is_some();
+                        if ui.checkbox(&mut custom, "").on_hover_text("Own quality for this job").changed() {
+                            e.job.quality = custom.then_some(s.quality);
+                        }
+                        match e.job.quality.as_mut() {
+                            Some(q) => {
+                                ui.add(egui::DragValue::new(q).range(1.0..=1.0e6).speed(10.0));
+                            }
+                            None => {
+                                ui.label(RichText::new("default").color(theme::TEXT_MUTED));
+                            }
+                        }
+                    });
+                    ui.end_row();
                 });
-                ui.end_row();
             });
-        });
-        if let Some(out) = &e.output {
-            widgets::label(ui, "Output");
-            ui.label(RichText::new(out.display().to_string()).small());
-        }
-        if let Some(m) = &e.message {
-            ui.label(RichText::new(m).small().color(if e.state == JobState::Failed { theme::WARN } else { theme::TEXT_MUTED }));
+            if let Some(out) = &e.output {
+                widgets::label(ui, "Output");
+                ui.label(RichText::new(out.display().to_string()).small());
+            }
+            if let Some(m) = &e.message {
+                ui.label(RichText::new(m).small().color(if e.state == JobState::Failed { theme::WARN } else { theme::TEXT_MUTED }));
+            }
         }
     }
 }

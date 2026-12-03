@@ -303,73 +303,74 @@ impl Explorer {
         let mut picked = None;
         // Wraps into a second row in narrow windows.
         ui.horizontal_wrapped(|ui| {
-            theme::section_label(ui, "Explore");
-            ui.add_space(8.0);
-            let before = self.mode;
-            ui.selectable_value(&mut self.mode, Mode::Random, "Random").on_hover_text("Batches of random flames");
-            ui.selectable_value(&mut self.mode, Mode::Mutations, "Mutations").on_hover_text("Quick mutations of the editor's flame");
-            ui.add_enabled_ui(!library.is_empty(), |ui| {
-                ui.selectable_value(&mut self.mode, Mode::File, format!("File ({})", library.len())).on_hover_text("The flames of the opened file");
-            });
-            ui.separator();
-            let strip = strip_index(self.mode);
-            let busy = self.busy(strip);
-            let start = match self.mode {
-                Mode::Random => {
-                    egui::ComboBox::from_id_salt("explore-gen").selected_text(self.generator.label()).show_ui(ui, |ui| {
-                        for g in Generator::ALL {
-                            ui.selectable_value(&mut self.generator, *g, g.label());
-                        }
-                    });
-                    ui.label(RichText::new("Symmetry").color(theme::TEXT_MUTED));
-                    widgets::symmetry_combo(ui, "explore-symmetry", &mut self.extras.symmetry);
-                    ui.label(RichText::new("Weighting").color(theme::TEXT_MUTED));
-                    widgets::weighting_combo(ui, "explore-weighting", &mut self.extras.weighting);
-                    ui.label(RichText::new("Gradient").color(theme::TEXT_MUTED));
-                    widgets::gradient_gen_combo(ui, "explore-gradient", &mut self.extras.gradient);
-                    ui.label(RichText::new("Quality").color(theme::TEXT_MUTED));
-                    egui::ComboBox::from_id_salt("explore-quality")
-                        .width(80.0)
-                        .selected_text(self.quality.label())
-                        .show_ui(ui, |ui| {
-                            for (q, label) in Quality::LEVELS {
-                                ui.selectable_value(&mut self.quality, q, label);
+            if widgets::section(ui, "Explore", false).open {
+                ui.add_space(8.0);
+                let before = self.mode;
+                ui.selectable_value(&mut self.mode, Mode::Random, "Random").on_hover_text("Batches of random flames");
+                ui.selectable_value(&mut self.mode, Mode::Mutations, "Mutations").on_hover_text("Quick mutations of the editor's flame");
+                ui.add_enabled_ui(!library.is_empty(), |ui| {
+                    ui.selectable_value(&mut self.mode, Mode::File, format!("File ({})", library.len())).on_hover_text("The flames of the opened file");
+                });
+                ui.separator();
+                let strip = strip_index(self.mode);
+                let busy = self.busy(strip);
+                let start = match self.mode {
+                    Mode::Random => {
+                        egui::ComboBox::from_id_salt("explore-gen").selected_text(self.generator.label()).show_ui(ui, |ui| {
+                            for g in Generator::ALL {
+                                ui.selectable_value(&mut self.generator, *g, g.label());
                             }
-                        })
-                        .response
-                        .on_hover_text("How hard each random flame tries to fill the frame: higher finds fuller flames but takes longer");
-                    let tip = format!("{} random flames ({}); size and placement in Preferences", self.batch_size, self.refresh_mode.label().to_lowercase());
-                    let start = batch_button(ui, busy, &format!("{}  New batch", icons::REFRESH), &tip);
-                    if ui.button(format!("{}  Snapshot", icons::PLUS)).on_hover_text("Puts a copy of the editor's flame in front of the strip").clicked() {
-                        self.snapshot(current);
-                    }
-                    start
-                }
-                Mode::Mutations => {
-                    egui::ComboBox::from_id_salt("explore-mutation").selected_text(self.mutation.label()).show_ui(ui, |ui| {
-                        for m in MutationType::ALL {
-                            ui.selectable_value(&mut self.mutation, *m, m.label());
+                        });
+                        ui.label(RichText::new("Symmetry").color(theme::TEXT_MUTED));
+                        widgets::symmetry_combo(ui, "explore-symmetry", &mut self.extras.symmetry);
+                        ui.label(RichText::new("Weighting").color(theme::TEXT_MUTED));
+                        widgets::weighting_combo(ui, "explore-weighting", &mut self.extras.weighting);
+                        ui.label(RichText::new("Gradient").color(theme::TEXT_MUTED));
+                        widgets::gradient_gen_combo(ui, "explore-gradient", &mut self.extras.gradient);
+                        ui.label(RichText::new("Quality").color(theme::TEXT_MUTED));
+                        egui::ComboBox::from_id_salt("explore-quality")
+                            .width(80.0)
+                            .selected_text(self.quality.label())
+                            .show_ui(ui, |ui| {
+                                for (q, label) in Quality::LEVELS {
+                                    ui.selectable_value(&mut self.quality, q, label);
+                                }
+                            })
+                            .response
+                            .on_hover_text("How hard each random flame tries to fill the frame: higher finds fuller flames but takes longer");
+                        let tip = format!("{} random flames ({}); size and placement in Preferences", self.batch_size, self.refresh_mode.label().to_lowercase());
+                        let start = batch_button(ui, busy, &format!("{}  New batch", icons::REFRESH), &tip);
+                        if ui.button(format!("{}  Snapshot", icons::PLUS)).on_hover_text("Puts a copy of the editor's flame in front of the strip").clicked() {
+                            self.snapshot(current);
                         }
-                    });
-                    ui.label(RichText::new("Count").color(theme::TEXT_MUTED));
-                    ui.add(egui::DragValue::new(&mut self.mutation_count).range(1..=64)).on_hover_text("Mutations per click");
-                    ui.label(RichText::new("Strength").color(theme::TEXT_MUTED));
-                    ui.add(egui::DragValue::new(&mut self.strength).speed(0.01).range(0.0..=1.0)).on_hover_text("How far the mutations go");
-                    batch_button(ui, busy, &format!("{}  Mutate", icons::SPARKLE), "Mutations of the editor's flame; click one to take it")
+                        start
+                    }
+                    Mode::Mutations => {
+                        egui::ComboBox::from_id_salt("explore-mutation").selected_text(self.mutation.label()).show_ui(ui, |ui| {
+                            for m in MutationType::ALL {
+                                ui.selectable_value(&mut self.mutation, *m, m.label());
+                            }
+                        });
+                        ui.label(RichText::new("Count").color(theme::TEXT_MUTED));
+                        ui.add(egui::DragValue::new(&mut self.mutation_count).range(1..=64)).on_hover_text("Mutations per click");
+                        ui.label(RichText::new("Strength").color(theme::TEXT_MUTED));
+                        ui.add(egui::DragValue::new(&mut self.strength).speed(0.01).range(0.0..=1.0)).on_hover_text("How far the mutations go");
+                        batch_button(ui, busy, &format!("{}  Mutate", icons::SPARKLE), "Mutations of the editor's flame; click one to take it")
+                    }
+                    Mode::File => batch_button(ui, busy, "Load thumbnails", "Thumbnails of the flames in the file (up to 64)"),
+                };
+                if start && busy && before == self.mode {
+                    self.cancel(strip);
+                } else if start || (before != self.mode && self.mode != Mode::Mutations && self.strips[strip_index(self.mode)].is_empty()) {
+                    self.refresh(current, library);
                 }
-                Mode::File => batch_button(ui, busy, "Load thumbnails", "Thumbnails of the flames in the file (up to 64)"),
-            };
-            if start && busy && before == self.mode {
-                self.cancel(strip);
-            } else if start || (before != self.mode && self.mode != Mode::Mutations && self.strips[strip_index(self.mode)].is_empty()) {
-                self.refresh(current, library);
-            }
-            if self.busy(strip_index(self.mode)) {
-                ui.spinner();
-            }
-            ui.separator();
-            if ui.button(format!("{}  MutaGen…", icons::SPARKLE)).on_hover_text("A grid of mutations of the current flame").clicked() {
-                self.open_mutagen = true;
+                if self.busy(strip_index(self.mode)) {
+                    ui.spinner();
+                }
+                ui.separator();
+                if ui.button(format!("{}  MutaGen…", icons::SPARKLE)).on_hover_text("A grid of mutations of the current flame").clicked() {
+                    self.open_mutagen = true;
+                }
             }
         });
         ui.add_space(4.0);

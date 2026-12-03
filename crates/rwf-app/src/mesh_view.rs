@@ -256,193 +256,197 @@ impl MeshView {
 
     fn panel(&mut self, ui: &mut Ui, doc: &crate::doc::Document) {
         let running = self.is_running();
-        theme::section_label(ui, "Flame");
-        ui.label(RichText::new(self.flame.as_ref().map_or("—", |f| if f.name.is_empty() { "Untitled" } else { f.name.as_str() })).color(theme::TEXT));
-        if ui.add_enabled(!running, egui::Button::new("From editor")).on_hover_text("Use the flame of the editor (frame 0)").clicked() {
-            self.take_flame(&doc.flame);
+        if widgets::section(ui, "Flame", false).open {
+            ui.label(RichText::new(self.flame.as_ref().map_or("—", |f| if f.name.is_empty() { "Untitled" } else { f.name.as_str() })).color(theme::TEXT));
+            if ui.add_enabled(!running, egui::Button::new("From editor")).on_hover_text("Use the flame of the editor (frame 0)").clicked() {
+                self.take_flame(&doc.flame);
+            }
         }
 
-        theme::section_label(ui, "Volume");
-        ui.add_enabled_ui(!running, |ui| {
-            grid(ui, "mesh-volume", |ui| {
-                let b = &mut self.settings.bounds;
-                for (k, axis) in ["x", "y", "z"].iter().enumerate() {
-                    widgets::label(ui, &format!("{axis} range"));
-                    ui.horizontal(|ui| {
-                        ui.add(egui::DragValue::new(&mut b.min[k]).speed(0.01).max_decimals(3));
-                        ui.label("…");
-                        ui.add(egui::DragValue::new(&mut b.max[k]).speed(0.01).max_decimals(3));
-                    });
+        if widgets::section(ui, "Volume", false).open {
+            ui.add_enabled_ui(!running, |ui| {
+                grid(ui, "mesh-volume", |ui| {
+                    let b = &mut self.settings.bounds;
+                    for (k, axis) in ["x", "y", "z"].iter().enumerate() {
+                        widgets::label(ui, &format!("{axis} range"));
+                        ui.horizontal(|ui| {
+                            ui.add(egui::DragValue::new(&mut b.min[k]).speed(0.01).max_decimals(3));
+                            ui.label("…");
+                            ui.add(egui::DragValue::new(&mut b.max[k]).speed(0.01).max_decimals(3));
+                        });
+                        ui.end_row();
+                    }
+                    widgets::label(ui, "");
+                    if ui.small_button("Fit to the flame").on_hover_text("The box around the bulk of the points").clicked()
+                        && let Some(f) = &self.flame
+                    {
+                        *b = meshgen::auto_bounds(f);
+                    }
                     ui.end_row();
-                }
-                widgets::label(ui, "");
-                if ui.small_button("Fit to the flame").on_hover_text("The box around the bulk of the points").clicked()
-                    && let Some(f) = &self.flame
-                {
-                    *b = meshgen::auto_bounds(f);
-                }
-                ui.end_row();
-                widgets::label(ui, "Resolution");
-                widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut self.settings.resolution, 32..=512).logarithmic(true)), &mut self.settings.resolution, mesh_defaults().resolution).on_hover_text("Voxels along the longest side");
-                ui.end_row();
-                widgets::label(ui, "Quality");
-                widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut self.settings.quality, 1.0..=500.0).logarithmic(true).max_decimals(0)), &mut self.settings.quality, mesh_defaults().quality)
-                    .on_hover_text("Samples per voxel");
-                ui.end_row();
-            });
-            let d = self.settings.bounds.dims(self.settings.resolution);
-            let voxels = d[0] * d[1] * d[2];
-            let mb = voxels as f64 * 16.0 / 1e6;
-            let text = format!("{} × {} × {} voxels ({mb:.0} MB), {:.0} M samples", d[0], d[1], d[2], self.settings.quality * voxels as f64 / 1e6);
-            ui.label(RichText::new(text).small().color(if mb > 2000.0 { theme::WARN } else { theme::TEXT_MUTED }));
-        });
-        ui.add_space(6.0);
-        if let Some(s) = &self.sampling {
-            let f = (s.progress.load(Ordering::Relaxed) as f64 / s.total.max(1) as f64).min(1.0) as f32;
-            ui.add(egui::ProgressBar::new(f).text(format!("Sampling {:.0} %", f * 100.0)));
-            if ui.button(format!("{}  Stop", icons::PAUSE)).clicked() {
-                s.cancel.store(true, Ordering::Relaxed);
-            }
-        } else if ui
-            .add_enabled(
-                self.flame.is_some(),
-                egui::Button::new(RichText::new(format!("{}  Sample volume", icons::PLAY)).strong())
-                    .fill(theme::ACCENT_DIM)
-                    .min_size(vec2(ui.available_width(), 30.0)),
-            )
-            .clicked()
-        {
-            self.start_sampling();
-        }
-
-        theme::section_label(ui, "Surface");
-        grid(ui, "mesh-surface", |ui| {
-            let s = &mut self.settings;
-            widgets::label(ui, "Threshold");
-            widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut s.threshold, 0.01..=0.99)), &mut s.threshold, mesh_defaults().threshold).on_hover_text("Density level of the surface (higher: thinner)");
-            ui.end_row();
-            widgets::label(ui, "Pre-filter");
-            egui::ComboBox::from_id_salt("mesh-dilate")
-                .selected_text(match s.dilate {
-                    3 => "Dilate 3×3",
-                    5 => "Dilate 5×5",
-                    _ => "None",
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut s.dilate, 0, "None");
-                    ui.selectable_value(&mut s.dilate, 3, "Dilate 3×3");
-                    ui.selectable_value(&mut s.dilate, 5, "Dilate 5×5");
-                })
-                .response
-                .on_hover_text("Thickens thin structures slice by slice before the blur (JWildfire's dilate pre-filters)");
-            ui.end_row();
-            widgets::label(ui, "Blur");
-            widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut s.blur, 0.0..=4.0).suffix(" vx")), &mut s.blur, mesh_defaults().blur).on_hover_text("Smooths the density before the surface is extracted");
-            ui.end_row();
-            widgets::label(ui, "Smoothing");
-            widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut s.smooth_passes, 0..=50)), &mut s.smooth_passes, mesh_defaults().smooth_passes).on_hover_text("Taubin smoothing passes of the mesh");
-            ui.end_row();
-            widgets::label(ui, "λ / μ");
-            ui.horizontal(|ui| {
-                ui.add(egui::DragValue::new(&mut s.smooth_lambda).speed(0.01).range(0.0..=1.0));
-                ui.add(egui::DragValue::new(&mut s.smooth_mu).speed(0.01).range(-1.0..=0.0));
-            });
-            ui.end_row();
-        });
-        match (&self.surface, &self.surface_job) {
-            (_, Some(_)) => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(RichText::new("Building the surface…").small().color(theme::TEXT_MUTED));
+                    widgets::label(ui, "Resolution");
+                    widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut self.settings.resolution, 32..=512).logarithmic(true)), &mut self.settings.resolution, mesh_defaults().resolution).on_hover_text("Voxels along the longest side");
+                    ui.end_row();
+                    widgets::label(ui, "Quality");
+                    widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut self.settings.quality, 1.0..=500.0).logarithmic(true).max_decimals(0)), &mut self.settings.quality, mesh_defaults().quality)
+                        .on_hover_text("Samples per voxel");
+                    ui.end_row();
                 });
-            }
-            (Some((_, m)), None) => {
-                ui.label(RichText::new(format!("{} vertices, {} triangles", m.positions.len(), m.triangles.len())).small().color(theme::TEXT_MUTED));
-            }
-            _ => {
-                ui.label(RichText::new("Sample the volume first.").small().color(theme::TEXT_MUTED));
-            }
-        }
-
-        theme::section_label(ui, "Export");
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.format, Format::Obj, "OBJ");
-            ui.selectable_value(&mut self.format, Format::Ply, "PLY");
-            ui.selectable_value(&mut self.format, Format::Sunflow, "Sunflow").on_hover_text("A Sunflow scene (.sc): the mesh on a ground plate with camera and sky light");
-            ui.add_enabled(self.format != Format::Sunflow, egui::Checkbox::new(&mut self.colors, "Colors"));
-            ui.add_enabled(self.format == Format::Obj, egui::Checkbox::new(&mut self.normals, "Normals"));
-        });
-        let ready = self.surface.as_ref().filter(|(k, _)| *k == self.surface_key()).map(|(_, m)| m.clone());
-        if ui
-            .add_enabled(ready.as_ref().is_some_and(|m| !m.triangles.is_empty()), egui::Button::new(format!("{}  Save mesh…", icons::EXPORT)))
-            .clicked()
-            && let Some(mesh) = ready
-        {
-            let ext = self.format.ext();
-            let name = self.flame.as_ref().filter(|f| !f.name.is_empty()).map_or("mesh".to_string(), |f| f.name.clone());
-            if let Some(p) = crate::settings::dialog(crate::settings::Folder::Meshes).add_filter(ext.to_uppercase(), &[ext]).set_file_name(format!("{name}.{ext}")).save_file() {
-                let p: PathBuf = p.with_extension(ext);
-                let mut m = (*mesh).clone();
-                if !self.colors {
-                    m.colors.clear();
+                let d = self.settings.bounds.dims(self.settings.resolution);
+                let voxels = d[0] * d[1] * d[2];
+                let mb = voxels as f64 * 16.0 / 1e6;
+                let text = format!("{} × {} × {} voxels ({mb:.0} MB), {:.0} M samples", d[0], d[1], d[2], self.settings.quality * voxels as f64 / 1e6);
+                ui.label(RichText::new(text).small().color(if mb > 2000.0 { theme::WARN } else { theme::TEXT_MUTED }));
+            });
+            ui.add_space(6.0);
+            if let Some(s) = &self.sampling {
+                let f = (s.progress.load(Ordering::Relaxed) as f64 / s.total.max(1) as f64).min(1.0) as f32;
+                ui.add(egui::ProgressBar::new(f).text(format!("Sampling {:.0} %", f * 100.0)));
+                if ui.button(format!("{}  Stop", icons::PAUSE)).clicked() {
+                    s.cancel.store(true, Ordering::Relaxed);
                 }
-                self.status = Some(match m.save(&p, self.colors, self.normals) {
-                    Ok(()) => format!("Saved {}", p.display()),
-                    Err(e) => format!("Cannot save: {e}"),
-                });
-            }
-        }
-        let density = self.volume.clone().zip(self.density.as_ref().filter(|(f, _)| *f == (self.settings.dilate, self.settings.blur)).map(|(_, d)| d.clone()));
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(density.is_some(), egui::Button::new("Point cloud…"))
-                .on_hover_text("One point per voxel above the threshold, with its color and density (PLY in JWildfire's layout, or OBJ)")
+            } else if ui
+                .add_enabled(
+                    self.flame.is_some(),
+                    egui::Button::new(RichText::new(format!("{}  Sample volume", icons::PLAY)).strong())
+                        .fill(theme::ACCENT_DIM)
+                        .min_size(vec2(ui.available_width(), 30.0)),
+                )
                 .clicked()
-                && let Some((v, d)) = &density
             {
-                let name = self.flame.as_ref().filter(|f| !f.name.is_empty()).map_or("points".to_string(), |f| f.name.clone());
-                if let Some(p) = crate::settings::dialog(crate::settings::Folder::Meshes)
-                    .add_filter("PLY", &["ply"])
-                    .add_filter("OBJ", &["obj"])
-                    .set_file_name(format!("{name}.ply"))
-                    .save_file()
-                {
-                    let points = v.point_cloud(d, self.settings.threshold);
-                    self.status = Some(match meshgen::save_points(&points, &p) {
-                        Ok(()) => format!("Saved {} points to {}", points.len(), p.display()),
+                self.start_sampling();
+            }
+        }
+
+        if widgets::section(ui, "Surface", false).open {
+            grid(ui, "mesh-surface", |ui| {
+                let s = &mut self.settings;
+                widgets::label(ui, "Threshold");
+                widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut s.threshold, 0.01..=0.99)), &mut s.threshold, mesh_defaults().threshold).on_hover_text("Density level of the surface (higher: thinner)");
+                ui.end_row();
+                widgets::label(ui, "Pre-filter");
+                egui::ComboBox::from_id_salt("mesh-dilate")
+                    .selected_text(match s.dilate {
+                        3 => "Dilate 3×3",
+                        5 => "Dilate 5×5",
+                        _ => "None",
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut s.dilate, 0, "None");
+                        ui.selectable_value(&mut s.dilate, 3, "Dilate 3×3");
+                        ui.selectable_value(&mut s.dilate, 5, "Dilate 5×5");
+                    })
+                    .response
+                    .on_hover_text("Thickens thin structures slice by slice before the blur (JWildfire's dilate pre-filters)");
+                ui.end_row();
+                widgets::label(ui, "Blur");
+                widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut s.blur, 0.0..=4.0).suffix(" vx")), &mut s.blur, mesh_defaults().blur).on_hover_text("Smooths the density before the surface is extracted");
+                ui.end_row();
+                widgets::label(ui, "Smoothing");
+                widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut s.smooth_passes, 0..=50)), &mut s.smooth_passes, mesh_defaults().smooth_passes).on_hover_text("Taubin smoothing passes of the mesh");
+                ui.end_row();
+                widgets::label(ui, "λ / μ");
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(&mut s.smooth_lambda).speed(0.01).range(0.0..=1.0));
+                    ui.add(egui::DragValue::new(&mut s.smooth_mu).speed(0.01).range(-1.0..=0.0));
+                });
+                ui.end_row();
+            });
+            match (&self.surface, &self.surface_job) {
+                (_, Some(_)) => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new("Building the surface…").small().color(theme::TEXT_MUTED));
+                    });
+                }
+                (Some((_, m)), None) => {
+                    ui.label(RichText::new(format!("{} vertices, {} triangles", m.positions.len(), m.triangles.len())).small().color(theme::TEXT_MUTED));
+                }
+                _ => {
+                    ui.label(RichText::new("Sample the volume first.").small().color(theme::TEXT_MUTED));
+                }
+            }
+        }
+
+        if widgets::section(ui, "Export", false).open {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.format, Format::Obj, "OBJ");
+                ui.selectable_value(&mut self.format, Format::Ply, "PLY");
+                ui.selectable_value(&mut self.format, Format::Sunflow, "Sunflow").on_hover_text("A Sunflow scene (.sc): the mesh on a ground plate with camera and sky light");
+                ui.add_enabled(self.format != Format::Sunflow, egui::Checkbox::new(&mut self.colors, "Colors"));
+                ui.add_enabled(self.format == Format::Obj, egui::Checkbox::new(&mut self.normals, "Normals"));
+            });
+            let ready = self.surface.as_ref().filter(|(k, _)| *k == self.surface_key()).map(|(_, m)| m.clone());
+            if ui
+                .add_enabled(ready.as_ref().is_some_and(|m| !m.triangles.is_empty()), egui::Button::new(format!("{}  Save mesh…", icons::EXPORT)))
+                .clicked()
+                && let Some(mesh) = ready
+            {
+                let ext = self.format.ext();
+                let name = self.flame.as_ref().filter(|f| !f.name.is_empty()).map_or("mesh".to_string(), |f| f.name.clone());
+                if let Some(p) = crate::settings::dialog(crate::settings::Folder::Meshes).add_filter(ext.to_uppercase(), &[ext]).set_file_name(format!("{name}.{ext}")).save_file() {
+                    let p: PathBuf = p.with_extension(ext);
+                    let mut m = (*mesh).clone();
+                    if !self.colors {
+                        m.colors.clear();
+                    }
+                    self.status = Some(match m.save(&p, self.colors, self.normals) {
+                        Ok(()) => format!("Saved {}", p.display()),
                         Err(e) => format!("Cannot save: {e}"),
                     });
                 }
             }
-            if ui
-                .add_enabled(density.is_some(), egui::Button::new("Export slices…"))
-                .on_hover_text("The volume as PNG images, one per z slice (brightness = density), into a folder")
-                .clicked()
-                && let Some((v, d)) = &density
-                && let Some(dir) = crate::settings::dialog(crate::settings::Folder::Meshes).set_title("Folder for the slice images").pick_folder()
-            {
-                self.status = Some(match meshgen::save_slices(v, d, &dir) {
-                    Ok(n) => format!("Saved {n} slices to {}", dir.display()),
-                    Err(e) => format!("Cannot save the slices: {e}"),
-                });
-            }
-        });
-        if ui
-            .add_enabled(!running, egui::Button::new("Import slices…"))
-            .on_hover_text("A volume from an image stack (one image per slice, sorted by name, bottom first; brightness = density), e.g. exported slices or JWildfire's slice renders. Uses the resolution above.")
-            .clicked()
-            && let Some(files) = crate::settings::dialog(crate::settings::Folder::Meshes).add_filter("Images", &["png", "jpg", "jpeg"]).pick_files()
-        {
-            match meshgen::load_slices(&files, self.settings.resolution) {
-                Ok(v) => {
-                    self.status = Some(format!("Imported {} slices ({} × {} × {} voxels)", files.len(), v.dims[0], v.dims[1], v.dims[2]));
-                    self.settings.bounds = v.bounds;
-                    self.slice = v.dims[2] / 2;
-                    self.volume = Some(Arc::new(v));
-                    self.density = None;
-                    self.surface = None;
+            let density = self.volume.clone().zip(self.density.as_ref().filter(|(f, _)| *f == (self.settings.dilate, self.settings.blur)).map(|(_, d)| d.clone()));
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(density.is_some(), egui::Button::new("Point cloud…"))
+                    .on_hover_text("One point per voxel above the threshold, with its color and density (PLY in JWildfire's layout, or OBJ)")
+                    .clicked()
+                    && let Some((v, d)) = &density
+                {
+                    let name = self.flame.as_ref().filter(|f| !f.name.is_empty()).map_or("points".to_string(), |f| f.name.clone());
+                    if let Some(p) = crate::settings::dialog(crate::settings::Folder::Meshes)
+                        .add_filter("PLY", &["ply"])
+                        .add_filter("OBJ", &["obj"])
+                        .set_file_name(format!("{name}.ply"))
+                        .save_file()
+                    {
+                        let points = v.point_cloud(d, self.settings.threshold);
+                        self.status = Some(match meshgen::save_points(&points, &p) {
+                            Ok(()) => format!("Saved {} points to {}", points.len(), p.display()),
+                            Err(e) => format!("Cannot save: {e}"),
+                        });
+                    }
                 }
-                Err(e) => self.status = Some(format!("Cannot import the slices: {e}")),
+                if ui
+                    .add_enabled(density.is_some(), egui::Button::new("Export slices…"))
+                    .on_hover_text("The volume as PNG images, one per z slice (brightness = density), into a folder")
+                    .clicked()
+                    && let Some((v, d)) = &density
+                    && let Some(dir) = crate::settings::dialog(crate::settings::Folder::Meshes).set_title("Folder for the slice images").pick_folder()
+                {
+                    self.status = Some(match meshgen::save_slices(v, d, &dir) {
+                        Ok(n) => format!("Saved {n} slices to {}", dir.display()),
+                        Err(e) => format!("Cannot save the slices: {e}"),
+                    });
+                }
+            });
+            if ui
+                .add_enabled(!running, egui::Button::new("Import slices…"))
+                .on_hover_text("A volume from an image stack (one image per slice, sorted by name, bottom first; brightness = density), e.g. exported slices or JWildfire's slice renders. Uses the resolution above.")
+                .clicked()
+                && let Some(files) = crate::settings::dialog(crate::settings::Folder::Meshes).add_filter("Images", &["png", "jpg", "jpeg"]).pick_files()
+            {
+                match meshgen::load_slices(&files, self.settings.resolution) {
+                    Ok(v) => {
+                        self.status = Some(format!("Imported {} slices ({} × {} × {} voxels)", files.len(), v.dims[0], v.dims[1], v.dims[2]));
+                        self.settings.bounds = v.bounds;
+                        self.slice = v.dims[2] / 2;
+                        self.volume = Some(Arc::new(v));
+                        self.density = None;
+                        self.surface = None;
+                    }
+                    Err(e) => self.status = Some(format!("Cannot import the slices: {e}")),
+                }
             }
         }
         if let Some(s) = &self.status {

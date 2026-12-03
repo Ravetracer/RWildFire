@@ -311,146 +311,149 @@ impl QuiltView {
 
     fn panel(&mut self, ui: &mut Ui, doc: &crate::doc::Document, gpu: bool) {
         let running = self.is_running();
-        theme::section_label(ui, "Flame");
-        ui.label(RichText::new(self.flame.as_ref().map_or("—", |f| if f.name.is_empty() { "Untitled" } else { f.name.as_str() })).color(theme::TEXT));
-        if ui.add_enabled(!running, egui::Button::new("From editor")).on_hover_text("Render the flame of the editor").clicked() {
-            self.take_flame(doc);
+        if widgets::section(ui, "Flame", false).open {
+            ui.label(RichText::new(self.flame.as_ref().map_or("—", |f| if f.name.is_empty() { "Untitled" } else { f.name.as_str() })).color(theme::TEXT));
+            if ui.add_enabled(!running, egui::Button::new("From editor")).on_hover_text("Render the flame of the editor").clicked() {
+                self.take_flame(doc);
+            }
         }
 
-        theme::section_label(ui, "Image");
-        let aspect = self.flame.as_ref().map_or(9.0 / 16.0, |f| f.height.max(1) as f64 / f.width.max(1) as f64);
-        ui.add_enabled_ui(!running, |ui| {
-            grid(ui, "quilt-size", |ui| {
-                widgets::label(ui, "Size");
-                ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut self.width).range(16..=200_000));
-                    ui.label("×");
-                    ui.add(egui::DragValue::new(&mut self.height).range(16..=200_000));
+        let n = self.cols * self.rows;
+        if widgets::section(ui, "Image", false).open {
+            let aspect = self.flame.as_ref().map_or(9.0 / 16.0, |f| f.height.max(1) as f64 / f.width.max(1) as f64);
+            ui.add_enabled_ui(!running, |ui| {
+                grid(ui, "quilt-size", |ui| {
+                    widgets::label(ui, "Size");
+                    ui.horizontal(|ui| {
+                        ui.add(egui::DragValue::new(&mut self.width).range(16..=200_000));
+                        ui.label("×");
+                        ui.add(egui::DragValue::new(&mut self.height).range(16..=200_000));
+                    });
+                    ui.end_row();
+                    widgets::label(ui, "Presets");
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        for (l, w) in [("8K", 7680u32), ("16K", 15360), ("24K", 23040), ("32K", 30720)] {
+                            if ui.small_button(l).on_hover_text(format!("{w} pixels wide")).clicked() {
+                                self.width = w;
+                                self.height = (w as f64 * aspect).round() as u32;
+                            }
+                        }
+                    });
+                    ui.end_row();
+                    widgets::label(ui, "Tiles");
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut self.auto_tiles, "Auto");
+                        ui.add_enabled_ui(!self.auto_tiles, |ui| {
+                            ui.add(egui::DragValue::new(&mut self.cols).range(1..=64));
+                            ui.label("×");
+                            ui.add(egui::DragValue::new(&mut self.rows).range(1..=64));
+                        });
+                    });
+                    ui.end_row();
+                    widgets::label(ui, "Quality");
+                    widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut self.quality, 50.0..=20000.0).logarithmic(true).max_decimals(0)), &mut self.quality, 1000.0);
+                    ui.end_row();
                 });
-                ui.end_row();
-                widgets::label(ui, "Presets");
+            });
+            if self.auto_tiles {
+                (self.cols, self.rows) = suggest_tiles(self.width, self.height, DEFAULT_TILE_SIZE);
+            }
+            let info = format!(
+                "{} tiles of about {} × {} pixels. Every tile is iterated like a full render of the image, so a quilt takes about {n} times as long.",
+                n,
+                self.width.div_ceil(self.cols),
+                self.height.div_ceil(self.rows)
+            );
+            ui.label(RichText::new(info).small().color(theme::TEXT_MUTED));
+            if let Some(f) = self.flame.as_ref().filter(|f| f.ai_post_denoiser != rwf_core::render::denoise::Denoiser::None || f.effects.is_active()) {
+                let what = match (f.ai_post_denoiser != rwf_core::render::denoise::Denoiser::None, f.effects.is_active()) {
+                    (true, true) => "The flame's denoiser and image effects are",
+                    (true, false) => "The flame's denoiser is",
+                    _ => "The flame's image effects are",
+                };
+                ui.label(RichText::new(format!("{what} not applied to quilts: they work on the whole image, tiles would get seams.")).small().color(theme::WARN));
+            }
+            if let Some(Err(e)) = self.job().map(|j| j.check()) {
+                ui.label(RichText::new(e).small().color(theme::WARN));
+            }
+        }
+
+        if widgets::section(ui, "Output", false).open {
+            ui.add_enabled_ui(!running, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    for (l, w) in [("8K", 7680u32), ("16K", 15360), ("24K", 23040), ("32K", 30720)] {
-                        if ui.small_button(l).on_hover_text(format!("{w} pixels wide")).clicked() {
-                            self.width = w;
-                            self.height = (w as f64 * aspect).round() as u32;
+                    if ui.button("Choose…").clicked() {
+                        let name = format!("{}.png", self.flame.as_ref().filter(|f| !f.name.is_empty()).map_or("quilt", |f| f.name.as_str()));
+                        if let Some(p) = crate::settings::dialog(crate::settings::Folder::Images).add_filter("PNG", &["png"]).set_file_name(name).save_file() {
+                            self.output = Some(p.with_extension("png"));
                         }
                     }
                 });
-                ui.end_row();
-                widgets::label(ui, "Tiles");
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut self.auto_tiles, "Auto");
-                    ui.add_enabled_ui(!self.auto_tiles, |ui| {
-                        ui.add(egui::DragValue::new(&mut self.cols).range(1..=64));
-                        ui.label("×");
-                        ui.add(egui::DragValue::new(&mut self.rows).range(1..=64));
-                    });
-                });
-                ui.end_row();
-                widgets::label(ui, "Quality");
-                widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut self.quality, 50.0..=20000.0).logarithmic(true).max_decimals(0)), &mut self.quality, 1000.0);
-                ui.end_row();
+                let path = self.output.as_ref().map_or("PNG file not chosen".into(), |p| p.display().to_string());
+                ui.add(egui::Label::new(RichText::new(&path).small().color(theme::TEXT_MUTED)).truncate()).on_hover_text(path);
             });
-        });
-        if self.auto_tiles {
-            (self.cols, self.rows) = suggest_tiles(self.width, self.height, DEFAULT_TILE_SIZE);
-        }
-        let n = self.cols * self.rows;
-        let info = format!(
-            "{} tiles of about {} × {} pixels. Every tile is iterated like a full render of the image, so a quilt takes about {n} times as long.",
-            n,
-            self.width.div_ceil(self.cols),
-            self.height.div_ceil(self.rows)
-        );
-        ui.label(RichText::new(info).small().color(theme::TEXT_MUTED));
-        if let Some(f) = self.flame.as_ref().filter(|f| f.ai_post_denoiser != rwf_core::render::denoise::Denoiser::None || f.effects.is_active()) {
-            let what = match (f.ai_post_denoiser != rwf_core::render::denoise::Denoiser::None, f.effects.is_active()) {
-                (true, true) => "The flame's denoiser and image effects are",
-                (true, false) => "The flame's denoiser is",
-                _ => "The flame's image effects are",
-            };
-            ui.label(RichText::new(format!("{what} not applied to quilts: they work on the whole image, tiles would get seams.")).small().color(theme::WARN));
-        }
-        if let Some(Err(e)) = self.job().map(|j| j.check()) {
-            ui.label(RichText::new(e).small().color(theme::WARN));
-        }
 
-        theme::section_label(ui, "Output");
-        ui.add_enabled_ui(!running, |ui| {
-            ui.horizontal(|ui| {
-                if ui.button("Choose…").clicked() {
-                    let name = format!("{}.png", self.flame.as_ref().filter(|f| !f.name.is_empty()).map_or("quilt", |f| f.name.as_str()));
-                    if let Some(p) = crate::settings::dialog(crate::settings::Folder::Images).add_filter("PNG", &["png"]).set_file_name(name).save_file() {
-                        self.output = Some(p.with_extension("png"));
-                    }
+            ui.add_space(10.0);
+            if running {
+                let stopping = self.worker.as_ref().is_some_and(|w| w.cancel.load(Ordering::Relaxed));
+                let label = if stopping { "Stopping…" } else { "Stop" };
+                if ui
+                    .add_enabled(
+                        !stopping && !self.merging,
+                        egui::Button::new(RichText::new(format!("{}  {label}", crate::icons::PAUSE)).strong()).min_size(vec2(ui.available_width(), 30.0)),
+                    )
+                    .clicked()
+                    && let Some(w) = &self.worker
+                {
+                    w.cancel.store(true, Ordering::Relaxed);
                 }
-            });
-            let path = self.output.as_ref().map_or("PNG file not chosen".into(), |p| p.display().to_string());
-            ui.add(egui::Label::new(RichText::new(&path).small().color(theme::TEXT_MUTED)).truncate()).on_hover_text(path);
-        });
-
-        ui.add_space(10.0);
-        if running {
-            let stopping = self.worker.as_ref().is_some_and(|w| w.cancel.load(Ordering::Relaxed));
-            let label = if stopping { "Stopping…" } else { "Stop" };
-            if ui
+            } else if ui
                 .add_enabled(
-                    !stopping && !self.merging,
-                    egui::Button::new(RichText::new(format!("{}  {label}", crate::icons::PAUSE)).strong()).min_size(vec2(ui.available_width(), 30.0)),
+                    gpu && self.flame.is_some() && self.output.is_some(),
+                    egui::Button::new(RichText::new(format!("{}  Render quilt", crate::icons::PLAY)).strong())
+                        .fill(theme::ACCENT_DIM)
+                        .min_size(vec2(ui.available_width(), 30.0)),
                 )
+                .on_hover_text("Finished tiles of an earlier, stopped run of the same quilt are reused")
                 .clicked()
-                && let Some(w) = &self.worker
             {
-                w.cancel.store(true, Ordering::Relaxed);
+                self.start();
             }
-        } else if ui
-            .add_enabled(
-                gpu && self.flame.is_some() && self.output.is_some(),
-                egui::Button::new(RichText::new(format!("{}  Render quilt", crate::icons::PLAY)).strong())
-                    .fill(theme::ACCENT_DIM)
-                    .min_size(vec2(ui.available_width(), 30.0)),
-            )
-            .on_hover_text("Finished tiles of an earlier, stopped run of the same quilt are reused")
-            .clicked()
-        {
-            self.start();
+            if !gpu {
+                ui.label(RichText::new("The quilt renderer needs a GPU.").small().color(theme::WARN));
+            }
         }
-        if !gpu {
-            ui.label(RichText::new("The quilt renderer needs a GPU.").small().color(theme::WARN));
-        }
-
         if let Some(w) = &self.worker {
-            theme::section_label(ui, "Progress");
-            let elapsed = w.started.elapsed();
-            grid(ui, "quilt-progress", |ui| {
-                widgets::label(ui, "Tiles");
-                ui.label(format!("{} / {n}", self.tiles_done));
-                ui.end_row();
-                widgets::label(ui, "Elapsed");
-                ui.label(format_duration(elapsed));
-                ui.end_row();
-                if let Some((_, tiles, f)) = self.progress {
-                    // Speed from the tiles rendered in this run (reused tiles took no time).
-                    let work = self.tiles_rendered as f64 + f as f64;
-                    let left = (tiles - self.tiles_done.min(tiles)) as f64 - f as f64;
-                    if work > 0.05 {
-                        widgets::label(ui, "Remaining");
-                        ui.label(format!("about {}", format_duration(Duration::from_secs_f64(elapsed.as_secs_f64() / work * left.max(0.0)))));
-                        ui.end_row();
+            if widgets::section(ui, "Progress", false).open {
+                let elapsed = w.started.elapsed();
+                grid(ui, "quilt-progress", |ui| {
+                    widgets::label(ui, "Tiles");
+                    ui.label(format!("{} / {n}", self.tiles_done));
+                    ui.end_row();
+                    widgets::label(ui, "Elapsed");
+                    ui.label(format_duration(elapsed));
+                    ui.end_row();
+                    if let Some((_, tiles, f)) = self.progress {
+                        // Speed from the tiles rendered in this run (reused tiles took no time).
+                        let work = self.tiles_rendered as f64 + f as f64;
+                        let left = (tiles - self.tiles_done.min(tiles)) as f64 - f as f64;
+                        if work > 0.05 {
+                            widgets::label(ui, "Remaining");
+                            ui.label(format!("about {}", format_duration(Duration::from_secs_f64(elapsed.as_secs_f64() / work * left.max(0.0)))));
+                            ui.end_row();
+                        }
                     }
-                }
-            });
-            let overall = match self.progress {
-                Some((tile, tiles, f)) => (tile as f32 + f) / tiles.max(1) as f32,
-                None => self.tiles_done as f32 / n.max(1) as f32,
-            };
-            ui.add(egui::ProgressBar::new(if self.merging { 1.0 } else { overall }).text(if self.merging {
-                "Writing the PNG…".to_string()
-            } else {
-                format!("{:.0} %", overall * 100.0)
-            }));
+                });
+                let overall = match self.progress {
+                    Some((tile, tiles, f)) => (tile as f32 + f) / tiles.max(1) as f32,
+                    None => self.tiles_done as f32 / n.max(1) as f32,
+                };
+                ui.add(egui::ProgressBar::new(if self.merging { 1.0 } else { overall }).text(if self.merging {
+                    "Writing the PNG…".to_string()
+                } else {
+                    format!("{:.0} %", overall * 100.0)
+                }));
+            }
         }
         if let Some(s) = &self.status {
             ui.add_space(6.0);

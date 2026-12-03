@@ -392,209 +392,210 @@ fn variations_editor(ui: &mut Ui, doc: &mut Document, st: &mut TransformsState) 
         Selection::Background(i) => format!("Variations · Background {}", i + 1),
         Selection::None => "Variations".into(),
     };
-    theme::section_label(ui, &title);
-    let Some(xf) = doc.selected_mut() else {
-        ui.label(RichText::new("Select a transform").color(theme::TEXT_MUTED));
-        return;
-    };
+    if widgets::section(ui, &title, false).open {
+        let Some(xf) = doc.selected_mut() else {
+            ui.label(RichText::new("Select a transform").color(theme::TEXT_MUTED));
+            return;
+        };
 
-    let mut remove: Option<usize> = None;
-    let mut move_up: Option<usize> = None;
-    for (vi, var) in xf.variations.iter_mut().enumerate() {
-        let def = variations::find(&var.name);
-        let has_params = def.is_some_and(|d| !d.params.is_empty()) || !var.raw_params.is_empty();
-        egui::Frame::new().fill(theme::SURFACE).corner_radius(6).inner_margin(egui::Margin::symmetric(8, 5)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let open = st.expanded.contains(&vi);
-                if has_params {
-                    let arrow = if open { icons::CARET_DOWN } else { icons::CARET_RIGHT };
-                    if ui.add(egui::Button::new(arrow).frame(false)).clicked() {
-                        if open {
-                            st.expanded.remove(&vi);
-                        } else {
-                            st.expanded.insert(vi);
-                        }
-                    }
-                } else {
-                    ui.add_space(18.0);
-                }
-                let mut name = RichText::new(&var.name);
-                if def.is_none() {
-                    name = name.color(theme::WARN);
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    if widgets::icon_button(ui, icons::X, "Remove variation").clicked() {
-                        remove = Some(vi);
-                    }
-                    ui.add(egui::DragValue::new(&mut var.amount).speed(0.005).max_decimals(4));
-                    // pre/post slot (JWildfire priority); prepost variations have both
-                    if def.is_some_and(|d| !matches!(d.kind, variations::VarKind::PrePost(_))) {
-                        let mut post = var.priority > 0;
-                        if ui.toggle_value(&mut post, RichText::new("post").small()).on_hover_text("Run after the normal variations (post_ slot)").changed() {
-                            var.priority = if post { 1 } else { 0 };
-                        }
-                        let mut pre = var.priority < 0;
-                        if ui.toggle_value(&mut pre, RichText::new("pre").small()).on_hover_text("Run before the normal variations (pre_ slot)").changed() {
-                            var.priority = if pre { -1 } else { 0 };
-                        }
-                    }
-                    if vi > 0 && widgets::icon_button(ui, icons::CARET_UP, "Move up (variations run in this order)").clicked() {
-                        move_up = Some(vi);
-                    }
-                    let fav = st.favourites.contains(&var.name);
-                    let star = RichText::new(icons::STAR).color(if fav { theme::ACCENT } else { theme::TEXT_MUTED });
-                    if ui.add(egui::Button::new(star).frame(false)).on_hover_text(if fav { "Favourite (click to remove)" } else { "Add to the favourites" }).clicked() {
-                        if fav {
-                            st.favourites.remove(&var.name);
-                        } else {
-                            st.favourites.insert(var.name.clone());
-                        }
-                        st.favourites_changed = true;
-                    }
-                    // The name takes the space left of the controls (shortened when narrow).
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let lbl = ui.add(egui::Label::new(name).truncate());
-                        if def.is_none() {
-                            lbl.on_hover_text("Not implemented in this version yet — kept in the file, ignored when rendering");
-                        } else if def.is_some_and(|d| !d.supports_gpu()) {
-                            lbl.on_hover_text("CPU only");
-                        } else {
-                            lbl.on_hover_text(var.name.as_str());
-                        }
-                    });
-                });
-            });
-            if has_params && st.expanded.contains(&vi) {
-                if let Some(def) = def {
-                    if var.params.len() < def.params.len() {
-                        var.params.resize(def.params.len(), 0.0);
-                    }
-                    let mut chosen_preset = None;
-                    egui::Grid::new(("vparams", vi)).num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
-                        for (pi, p) in def.params.iter().enumerate() {
-                            widgets::label(ui, p.name);
-                            let v = &mut var.params[pi];
-                            if def.name == "obj_mesh_primitive_wf" && p.name == "primitive" {
-                                primitive_combo(ui, vi, v);
-                            } else if variations::presets::id_param(def.name) == Some(p.name)
-                                && let Some(presets) = variations::presets::presets(def.name)
-                            {
-                                chosen_preset = preset_combo(ui, vi, *v as i32, presets);
-                            } else if p.integer {
-                                let mut iv = v.round() as i64;
-                                ui.add(egui::DragValue::new(&mut iv).speed(0.05).range(p.min as i64..=p.max as i64 * 4));
-                                *v = iv as f64;
-                            } else {
-                                ui.add(egui::DragValue::new(v).speed((p.max - p.min).abs() / 400.0).max_decimals(5));
-                            }
-                            ui.end_row();
-                        }
-                        if let Some(rv) = variations::resources_of(&var.name) {
-                            for r in rv.resources {
-                                widgets::label(ui, r.name);
-                                resource_picker(ui, var, r);
-                                ui.end_row();
-                            }
-                        }
-                    });
-                    if let Some(id) = chosen_preset {
-                        variations::presets::apply(var, id);
-                    }
-                    if !def.params.is_empty() {
-                        ui.horizontal(|ui| {
-                            if ui.small_button(format!("{} Random", icons::DICE)).on_hover_text("Random values in the parameters' ranges").clicked() {
-                                randomize_params(var, def);
-                            }
-                            if ui.small_button(format!("{} Reset", icons::REFRESH)).on_hover_text("Parameters back to their defaults").clicked() {
-                                var.params = def.params.iter().map(|p| p.default).collect();
-                            }
-                        });
-                    }
-                }
-                let res = variations::resources_of(&var.name).map_or(&[][..], |rv| rv.resources);
-                for (k, v) in &var.raw_params {
-                    if res.iter().any(|r| r.name == k) {
-                        continue;
-                    }
-                    ui.label(RichText::new(format!("{k} = {v}")).small().color(theme::TEXT_MUTED));
-                }
-            }
-        });
-        ui.add_space(2.0);
-    }
-    if let Some(i) = remove {
-        xf.variations.remove(i);
-        st.expanded.clear();
-    }
-    if let Some(i) = move_up {
-        xf.variations.swap(i - 1, i);
-        // keep the open parameter panels with their variations
-        let (a, b) = (st.expanded.remove(&(i - 1)), st.expanded.remove(&i));
-        if a {
-            st.expanded.insert(i);
-        }
-        if b {
-            st.expanded.insert(i - 1);
-        }
-    }
-
-    ui.add_space(4.0);
-    let btn = ui.add_sized([ui.available_width(), 28.0], egui::Button::new(format!("{}  Add variation", icons::PLUS)));
-    egui::Popup::from_toggle_button_response(&btn).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        ui.set_width(300.0);
-        ui.horizontal(|ui| {
-            let r = ui.add(egui::TextEdit::singleline(&mut st.var_search).hint_text("Search variations…").desired_width(250.0));
-            r.request_focus();
-            ui.toggle_value(&mut st.only_favourites, RichText::new(icons::STAR)).on_hover_text("Only favourites (mark them with the star of a variation)");
-        });
-        ui.add_space(4.0);
-        let q = st.var_search.to_lowercase();
-        let mut chosen = None;
-        // favourites first
-        let mut defs: Vec<&variations::VarDef> = variations::all().to_vec();
-        defs.sort_by_key(|d| !st.favourites.contains(d.name));
-        egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]).show(ui, |ui| {
-            for def in defs {
-                let fav = st.favourites.contains(def.name);
-                if (!q.is_empty() && !def.name.to_lowercase().contains(&q)) || (st.only_favourites && !fav) {
-                    continue;
-                }
+        let mut remove: Option<usize> = None;
+        let mut move_up: Option<usize> = None;
+        for (vi, var) in xf.variations.iter_mut().enumerate() {
+            let def = variations::find(&var.name);
+            let has_params = def.is_some_and(|d| !d.params.is_empty()) || !var.raw_params.is_empty();
+            egui::Frame::new().fill(theme::SURFACE).corner_radius(6).inner_margin(egui::Margin::symmetric(8, 5)).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let label = if fav { RichText::new(format!("{} {}", icons::STAR, def.name)) } else { RichText::new(def.name) };
-                    if ui.add(egui::Button::new(label).frame(false)).clicked() {
-                        chosen = Some(def.name);
+                    let open = st.expanded.contains(&vi);
+                    if has_params {
+                        let arrow = if open { icons::CARET_DOWN } else { icons::CARET_RIGHT };
+                        if ui.add(egui::Button::new(arrow).frame(false)).clicked() {
+                            if open {
+                                st.expanded.remove(&vi);
+                            } else {
+                                st.expanded.insert(vi);
+                            }
+                        }
+                    } else {
+                        ui.add_space(18.0);
+                    }
+                    let mut name = RichText::new(&var.name);
+                    if def.is_none() {
+                        name = name.color(theme::WARN);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if def.is_3d {
-                            ui.label(RichText::new("3D").small().color(theme::TEXT_MUTED));
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        if widgets::icon_button(ui, icons::X, "Remove variation").clicked() {
+                            remove = Some(vi);
                         }
-                        match def.kind {
-                            variations::VarKind::Pre => {
-                                ui.label(RichText::new("pre").small().color(theme::TEXT_MUTED));
+                        ui.add(egui::DragValue::new(&mut var.amount).speed(0.005).max_decimals(4));
+                        // pre/post slot (JWildfire priority); prepost variations have both
+                        if def.is_some_and(|d| !matches!(d.kind, variations::VarKind::PrePost(_))) {
+                            let mut post = var.priority > 0;
+                            if ui.toggle_value(&mut post, RichText::new("post").small()).on_hover_text("Run after the normal variations (post_ slot)").changed() {
+                                var.priority = if post { 1 } else { 0 };
                             }
-                            variations::VarKind::Post => {
-                                ui.label(RichText::new("post").small().color(theme::TEXT_MUTED));
+                            let mut pre = var.priority < 0;
+                            if ui.toggle_value(&mut pre, RichText::new("pre").small()).on_hover_text("Run before the normal variations (pre_ slot)").changed() {
+                                var.priority = if pre { -1 } else { 0 };
                             }
-                            variations::VarKind::PrePost(_) => {
-                                ui.label(RichText::new("prepost").small().color(theme::TEXT_MUTED));
-                            }
-                            _ => {}
                         }
-                        if !def.supports_gpu() {
-                            ui.label(RichText::new("CPU").small().color(theme::WARN));
+                        if vi > 0 && widgets::icon_button(ui, icons::CARET_UP, "Move up (variations run in this order)").clicked() {
+                            move_up = Some(vi);
                         }
+                        let fav = st.favourites.contains(&var.name);
+                        let star = RichText::new(icons::STAR).color(if fav { theme::ACCENT } else { theme::TEXT_MUTED });
+                        if ui.add(egui::Button::new(star).frame(false)).on_hover_text(if fav { "Favourite (click to remove)" } else { "Add to the favourites" }).clicked() {
+                            if fav {
+                                st.favourites.remove(&var.name);
+                            } else {
+                                st.favourites.insert(var.name.clone());
+                            }
+                            st.favourites_changed = true;
+                        }
+                        // The name takes the space left of the controls (shortened when narrow).
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            let lbl = ui.add(egui::Label::new(name).truncate());
+                            if def.is_none() {
+                                lbl.on_hover_text("Not implemented in this version yet — kept in the file, ignored when rendering");
+                            } else if def.is_some_and(|d| !d.supports_gpu()) {
+                                lbl.on_hover_text("CPU only");
+                            } else {
+                                lbl.on_hover_text(var.name.as_str());
+                            }
+                        });
                     });
                 });
+                if has_params && st.expanded.contains(&vi) {
+                    if let Some(def) = def {
+                        if var.params.len() < def.params.len() {
+                            var.params.resize(def.params.len(), 0.0);
+                        }
+                        let mut chosen_preset = None;
+                        egui::Grid::new(("vparams", vi)).num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
+                            for (pi, p) in def.params.iter().enumerate() {
+                                widgets::label(ui, p.name);
+                                let v = &mut var.params[pi];
+                                if def.name == "obj_mesh_primitive_wf" && p.name == "primitive" {
+                                    primitive_combo(ui, vi, v);
+                                } else if variations::presets::id_param(def.name) == Some(p.name)
+                                    && let Some(presets) = variations::presets::presets(def.name)
+                                {
+                                    chosen_preset = preset_combo(ui, vi, *v as i32, presets);
+                                } else if p.integer {
+                                    let mut iv = v.round() as i64;
+                                    ui.add(egui::DragValue::new(&mut iv).speed(0.05).range(p.min as i64..=p.max as i64 * 4));
+                                    *v = iv as f64;
+                                } else {
+                                    ui.add(egui::DragValue::new(v).speed((p.max - p.min).abs() / 400.0).max_decimals(5));
+                                }
+                                ui.end_row();
+                            }
+                            if let Some(rv) = variations::resources_of(&var.name) {
+                                for r in rv.resources {
+                                    widgets::label(ui, r.name);
+                                    resource_picker(ui, var, r);
+                                    ui.end_row();
+                                }
+                            }
+                        });
+                        if let Some(id) = chosen_preset {
+                            variations::presets::apply(var, id);
+                        }
+                        if !def.params.is_empty() {
+                            ui.horizontal(|ui| {
+                                if ui.small_button(format!("{} Random", icons::DICE)).on_hover_text("Random values in the parameters' ranges").clicked() {
+                                    randomize_params(var, def);
+                                }
+                                if ui.small_button(format!("{} Reset", icons::REFRESH)).on_hover_text("Parameters back to their defaults").clicked() {
+                                    var.params = def.params.iter().map(|p| p.default).collect();
+                                }
+                            });
+                        }
+                    }
+                    let res = variations::resources_of(&var.name).map_or(&[][..], |rv| rv.resources);
+                    for (k, v) in &var.raw_params {
+                        if res.iter().any(|r| r.name == k) {
+                            continue;
+                        }
+                        ui.label(RichText::new(format!("{k} = {v}")).small().color(theme::TEXT_MUTED));
+                    }
+                }
+            });
+            ui.add_space(2.0);
+        }
+        if let Some(i) = remove {
+            xf.variations.remove(i);
+            st.expanded.clear();
+        }
+        if let Some(i) = move_up {
+            xf.variations.swap(i - 1, i);
+            // keep the open parameter panels with their variations
+            let (a, b) = (st.expanded.remove(&(i - 1)), st.expanded.remove(&i));
+            if a {
+                st.expanded.insert(i);
+            }
+            if b {
+                st.expanded.insert(i - 1);
+            }
+        }
+
+        ui.add_space(4.0);
+        let btn = ui.add_sized([ui.available_width(), 28.0], egui::Button::new(format!("{}  Add variation", icons::PLUS)));
+        egui::Popup::from_toggle_button_response(&btn).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            ui.set_width(300.0);
+            ui.horizontal(|ui| {
+                let r = ui.add(egui::TextEdit::singleline(&mut st.var_search).hint_text("Search variations…").desired_width(250.0));
+                r.request_focus();
+                ui.toggle_value(&mut st.only_favourites, RichText::new(icons::STAR)).on_hover_text("Only favourites (mark them with the star of a variation)");
+            });
+            ui.add_space(4.0);
+            let q = st.var_search.to_lowercase();
+            let mut chosen = None;
+            // favourites first
+            let mut defs: Vec<&variations::VarDef> = variations::all().to_vec();
+            defs.sort_by_key(|d| !st.favourites.contains(d.name));
+            egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]).show(ui, |ui| {
+                for def in defs {
+                    let fav = st.favourites.contains(def.name);
+                    if (!q.is_empty() && !def.name.to_lowercase().contains(&q)) || (st.only_favourites && !fav) {
+                        continue;
+                    }
+                    ui.horizontal(|ui| {
+                        let label = if fav { RichText::new(format!("{} {}", icons::STAR, def.name)) } else { RichText::new(def.name) };
+                        if ui.add(egui::Button::new(label).frame(false)).clicked() {
+                            chosen = Some(def.name);
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if def.is_3d {
+                                ui.label(RichText::new("3D").small().color(theme::TEXT_MUTED));
+                            }
+                            match def.kind {
+                                variations::VarKind::Pre => {
+                                    ui.label(RichText::new("pre").small().color(theme::TEXT_MUTED));
+                                }
+                                variations::VarKind::Post => {
+                                    ui.label(RichText::new("post").small().color(theme::TEXT_MUTED));
+                                }
+                                variations::VarKind::PrePost(_) => {
+                                    ui.label(RichText::new("prepost").small().color(theme::TEXT_MUTED));
+                                }
+                                _ => {}
+                            }
+                            if !def.supports_gpu() {
+                                ui.label(RichText::new("CPU").small().color(theme::WARN));
+                            }
+                        });
+                    });
+                }
+            });
+            if let Some(name) = chosen {
+                let amount = if xf.variations.is_empty() { 1.0 } else { 0.5 };
+                xf.variations.push(VariationInstance::new(name, amount));
+                st.var_search.clear();
+                ui.close();
             }
         });
-        if let Some(name) = chosen {
-            let amount = if xf.variations.is_empty() { 1.0 } else { 0.5 };
-            xf.variations.push(VariationInstance::new(name, amount));
-            st.var_search.clear();
-            ui.close();
-        }
-    });
+    }
 }
 
 /// Built-in mesh selection of `obj_mesh_primitive_wf`.

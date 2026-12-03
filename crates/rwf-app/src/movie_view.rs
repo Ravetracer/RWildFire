@@ -307,198 +307,204 @@ impl MovieView {
 
     fn panel(&mut self, ui: &mut Ui, gpu: Option<GpuContext>) {
         let running = self.is_running();
-        theme::section_label(ui, "Movie");
-        ui.add_enabled_ui(!running, |ui| {
-            ui.horizontal(|ui| {
-                if ui.button("New").clicked() {
-                    self.set_movie(Movie::default());
-                    self.file = None;
-                }
-                if ui.button("Open…").clicked()
-                    && let Some(p) = crate::settings::dialog(crate::settings::Folder::Movies).add_filter("JWildfire movie", &["jwfmovie"]).pick_file()
-                {
-                    match rwf_core::movie::read_movie_file(&p) {
-                        Ok(m) => {
-                            self.set_movie(m);
-                            self.file = Some(p);
-                            self.status = None;
-                        }
-                        Err(e) => self.status = Some(format!("Cannot open {}: {e}", p.display())),
+        if widgets::section(ui, "Movie", false).open {
+            ui.add_enabled_ui(!running, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button("New").clicked() {
+                        self.set_movie(Movie::default());
+                        self.file = None;
                     }
-                }
-                let save_as = |name: &str| {
-                    crate::settings::dialog(crate::settings::Folder::Movies).add_filter("JWildfire movie", &["jwfmovie"]).set_file_name(format!("{name}.jwfmovie")).save_file()
-                };
-                if ui.add_enabled(!self.movie.parts.is_empty(), egui::Button::new("Save as…")).clicked()
-                    && let Some(p) = save_as(if self.movie.name.is_empty() { "movie" } else { &self.movie.name })
-                {
-                    let p = p.with_extension("jwfmovie");
-                    self.status = Some(match rwf_core::movie::write_movie_file(&self.movie, &p) {
-                        Ok(()) => format!("Saved {}", p.display()),
-                        Err(e) => format!("Cannot save: {e}"),
-                    });
-                    self.file = Some(p);
-                }
-            });
-            if let Some(f) = &self.file {
-                ui.label(RichText::new(f.display().to_string()).small().color(theme::TEXT_MUTED));
-            }
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("movie-random-kind").selected_text(self.random_kind.label()).show_ui(ui, |ui| {
-                    for k in rwf_core::movie::RandomMovie::ALL {
-                        ui.selectable_value(&mut self.random_kind, k, k.label());
+                    if ui.button("Open…").clicked()
+                        && let Some(p) = crate::settings::dialog(crate::settings::Folder::Movies).add_filter("JWildfire movie", &["jwfmovie"]).pick_file()
+                    {
+                        match rwf_core::movie::read_movie_file(&p) {
+                            Ok(m) => {
+                                self.set_movie(m);
+                                self.file = Some(p);
+                                self.status = None;
+                            }
+                            Err(e) => self.status = Some(format!("Cannot open {}: {e}", p.display())),
+                        }
+                    }
+                    let save_as = |name: &str| {
+                        crate::settings::dialog(crate::settings::Folder::Movies).add_filter("JWildfire movie", &["jwfmovie"]).set_file_name(format!("{name}.jwfmovie")).save_file()
+                    };
+                    if ui.add_enabled(!self.movie.parts.is_empty(), egui::Button::new("Save as…")).clicked()
+                        && let Some(p) = save_as(if self.movie.name.is_empty() { "movie" } else { &self.movie.name })
+                    {
+                        let p = p.with_extension("jwfmovie");
+                        self.status = Some(match rwf_core::movie::write_movie_file(&self.movie, &p) {
+                            Ok(()) => format!("Saved {}", p.display()),
+                            Err(e) => format!("Cannot save: {e}"),
+                        });
+                        self.file = Some(p);
                     }
                 });
-                if self.random_movie.is_some() {
-                    ui.spinner();
-                } else if ui
-                    .button(format!("{}  Random movie", icons::DICE))
-                    .on_hover_text("Replaces the movie by a random one: a random flame with camera and transform scripts (JWildfire's random movie generators)")
-                    .clicked()
-                {
-                    let (tx, rx) = channel();
-                    let kind = self.random_kind;
-                    std::thread::spawn(move || {
-                        let _ = tx.send(kind.generate(&mut rwf_core::rng::Rng::from_entropy()));
-                    });
-                    self.random_movie = Some(rx);
+                if let Some(f) = &self.file {
+                    ui.label(RichText::new(f.display().to_string()).small().color(theme::TEXT_MUTED));
                 }
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("movie-random-kind").selected_text(self.random_kind.label()).show_ui(ui, |ui| {
+                        for k in rwf_core::movie::RandomMovie::ALL {
+                            ui.selectable_value(&mut self.random_kind, k, k.label());
+                        }
+                    });
+                    if self.random_movie.is_some() {
+                        ui.spinner();
+                    } else if ui
+                        .button(format!("{}  Random movie", icons::DICE))
+                        .on_hover_text("Replaces the movie by a random one: a random flame with camera and transform scripts (JWildfire's random movie generators)")
+                        .clicked()
+                    {
+                        let (tx, rx) = channel();
+                        let kind = self.random_kind;
+                        std::thread::spawn(move || {
+                            let _ = tx.send(kind.generate(&mut rwf_core::rng::Rng::from_entropy()));
+                        });
+                        self.random_movie = Some(rx);
+                    }
+                });
             });
-        });
+        }
 
-        theme::section_label(ui, "Frames");
+        let frames_open = widgets::section(ui, "Frames", false).open;
         let mut changed = false;
         ui.add_enabled_ui(!running, |ui| {
-            grid(ui, "movie-frames", |ui| {
-                let m = &mut self.movie;
-                widgets::label(ui, "Size");
-                ui.horizontal(|ui| {
-                    changed |= ui.add(egui::DragValue::new(&mut m.width).range(16..=16384)).changed();
-                    ui.label("×");
-                    changed |= ui.add(egui::DragValue::new(&mut m.height).range(16..=16384)).changed();
-                });
-                ui.end_row();
-                widgets::label(ui, "Presets");
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    for (l, w, h) in [("720p", 1280u32, 720u32), ("1080p", 1920, 1080), ("1440p", 2560, 1440), ("4K", 3840, 2160)] {
-                        if ui.small_button(l).clicked() {
-                            (m.width, m.height) = (w, h);
-                            changed = true;
+            if frames_open {
+                grid(ui, "movie-frames", |ui| {
+                    let m = &mut self.movie;
+                    widgets::label(ui, "Size");
+                    ui.horizontal(|ui| {
+                        changed |= ui.add(egui::DragValue::new(&mut m.width).range(16..=16384)).changed();
+                        ui.label("×");
+                        changed |= ui.add(egui::DragValue::new(&mut m.height).range(16..=16384)).changed();
+                    });
+                    ui.end_row();
+                    widgets::label(ui, "Presets");
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        for (l, w, h) in [("720p", 1280u32, 720u32), ("1080p", 1920, 1080), ("1440p", 2560, 1440), ("4K", 3840, 2160)] {
+                            if ui.small_button(l).clicked() {
+                                (m.width, m.height) = (w, h);
+                                changed = true;
+                            }
                         }
-                    }
+                    });
+                    ui.end_row();
+                    widgets::label(ui, "Frame rate");
+                    changed |= ui.add(egui::DragValue::new(&mut m.fps).range(1.0..=240.0).speed(0.2).suffix(" fps")).changed();
+                    ui.end_row();
+                    widgets::label(ui, "Quality");
+                    widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut m.quality, 20.0..=5000.0).logarithmic(true).max_decimals(0)), &mut m.quality, rwf_core::movie::Movie::default().quality);
+                    ui.end_row();
+                    widgets::label(ui, "Motion blur");
+                    ui.horizontal(|ui| {
+                        ui.add(egui::DragValue::new(&mut m.motion_blur_length).range(0..=64).suffix(" sub-frames"));
+                        ui.add_enabled(
+                            m.motion_blur_length > 0,
+                            egui::DragValue::new(&mut m.motion_blur_time_step).range(0.0..=2.0).speed(0.002).max_decimals(3),
+                        )
+                        .on_hover_text("Time between the sub-frames (frames)");
+                    });
+                    ui.end_row();
                 });
-                ui.end_row();
-                widgets::label(ui, "Frame rate");
-                changed |= ui.add(egui::DragValue::new(&mut m.fps).range(1.0..=240.0).speed(0.2).suffix(" fps")).changed();
-                ui.end_row();
-                widgets::label(ui, "Quality");
-                widgets::reset_on_double_click(ui.add(egui::Slider::new(&mut m.quality, 20.0..=5000.0).logarithmic(true).max_decimals(0)), &mut m.quality, rwf_core::movie::Movie::default().quality);
-                ui.end_row();
-                widgets::label(ui, "Motion blur");
-                ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut m.motion_blur_length).range(0..=64).suffix(" sub-frames"));
-                    ui.add_enabled(
-                        m.motion_blur_length > 0,
-                        egui::DragValue::new(&mut m.motion_blur_time_step).range(0.0..=2.0).speed(0.002).max_decimals(3),
-                    )
-                    .on_hover_text("Time between the sub-frames (frames)");
-                });
-                ui.end_row();
-            });
-            let total = self.movie.frame_count();
-            ui.label(RichText::new(format!("{total} frames, {:.1} s", total as f64 / self.movie.fps.max(1.0))).small().color(theme::TEXT_MUTED));
+                let total = self.movie.frame_count();
+                ui.label(RichText::new(format!("{total} frames, {:.1} s", total as f64 / self.movie.fps.max(1.0))).small().color(theme::TEXT_MUTED));
+            }
 
-            theme::section_label(ui, "Camera scripts");
-            changed |= script_list(ui, "movie-global", &mut self.movie.global_scripts, GlobalScript::ALL, GlobalScript::label);
-            theme::section_label(ui, "Transform scripts");
-            changed |= script_list(ui, "movie-xform", &mut self.movie.xform_scripts, XFormScript::ALL, XFormScript::label);
-            ui.label(
-                RichText::new("Amplitude 1 turns once in six seconds; camera moves sway by one unit in twelve seconds.")
-                    .small()
-                    .color(theme::TEXT_MUTED),
-            );
+            if widgets::section(ui, "Camera scripts", false).open {
+                changed |= script_list(ui, "movie-global", &mut self.movie.global_scripts, GlobalScript::ALL, GlobalScript::label);
+            }
+            if widgets::section(ui, "Transform scripts", false).open {
+                changed |= script_list(ui, "movie-xform", &mut self.movie.xform_scripts, XFormScript::ALL, XFormScript::label);
+                ui.label(
+                    RichText::new("Amplitude 1 turns once in six seconds; camera moves sway by one unit in twelve seconds.")
+                        .small()
+                        .color(theme::TEXT_MUTED),
+                );
+            }
         });
         if changed {
             self.edited();
         }
 
-        theme::section_label(ui, "Output");
-        ui.add_enabled_ui(!running, |ui| {
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("movie-format").width(150.0).selected_text(self.format.label()).show_ui(ui, |ui| {
-                    for f in VideoFormat::ALL {
-                        if ui.selectable_value(&mut self.format, *f, f.label()).changed() {
-                            self.output = None;
+        if widgets::section(ui, "Output", false).open {
+            ui.add_enabled_ui(!running, |ui| {
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("movie-format").width(150.0).selected_text(self.format.label()).show_ui(ui, |ui| {
+                        for f in VideoFormat::ALL {
+                            if ui.selectable_value(&mut self.format, *f, f.label()).changed() {
+                                self.output = None;
+                            }
                         }
+                    });
+                    if ui.button("Choose…").clicked() {
+                        let name = if self.movie.name.is_empty() { "movie".to_string() } else { self.movie.name.clone() };
+                        self.output = match self.format.extension() {
+                            Some(ext) => crate::settings::dialog(crate::settings::Folder::Images)
+                                .add_filter(self.format.label(), &[ext])
+                                .set_file_name(format!("{name}.{ext}"))
+                                .save_file()
+                                .map(|p| p.with_extension(ext)),
+                            None => crate::settings::dialog(crate::settings::Folder::Images).set_title("Folder for the PNG frames").pick_folder(),
+                        };
                     }
                 });
-                if ui.button("Choose…").clicked() {
-                    let name = if self.movie.name.is_empty() { "movie".to_string() } else { self.movie.name.clone() };
-                    self.output = match self.format.extension() {
-                        Some(ext) => crate::settings::dialog(crate::settings::Folder::Images)
-                            .add_filter(self.format.label(), &[ext])
-                            .set_file_name(format!("{name}.{ext}"))
-                            .save_file()
-                            .map(|p| p.with_extension(ext)),
-                        None => crate::settings::dialog(crate::settings::Folder::Images).set_title("Folder for the PNG frames").pick_folder(),
-                    };
-                }
+                let path = self.output.as_ref().map_or("Output not chosen".into(), |p| p.display().to_string());
+                ui.add(egui::Label::new(RichText::new(&path).small().color(theme::TEXT_MUTED)).truncate()).on_hover_text(path);
+                ui.add_enabled(gpu.is_some(), egui::Checkbox::new(&mut self.on_gpu, "Render on the GPU"));
             });
-            let path = self.output.as_ref().map_or("Output not chosen".into(), |p| p.display().to_string());
-            ui.add(egui::Label::new(RichText::new(&path).small().color(theme::TEXT_MUTED)).truncate()).on_hover_text(path);
-            ui.add_enabled(gpu.is_some(), egui::Checkbox::new(&mut self.on_gpu, "Render on the GPU"));
-        });
-        let ffmpeg = *self.ffmpeg.get_or_insert_with(rwf_core::video::ffmpeg_available);
-        let needs_ffmpeg = self.format.needs_ffmpeg();
-        if needs_ffmpeg && !ffmpeg {
-            ui.label(RichText::new("Video files need ffmpeg in the PATH; PNG sequences work without it.").small().color(theme::WARN));
-        }
+            let ffmpeg = *self.ffmpeg.get_or_insert_with(rwf_core::video::ffmpeg_available);
+            let needs_ffmpeg = self.format.needs_ffmpeg();
+            if needs_ffmpeg && !ffmpeg {
+                ui.label(RichText::new("Video files need ffmpeg in the PATH; PNG sequences work without it.").small().color(theme::WARN));
+            }
 
-        ui.add_space(10.0);
-        if let Some(w) = &self.worker {
-            let stopping = w.cancel.load(Ordering::Relaxed);
-            if ui
+            ui.add_space(10.0);
+            if let Some(w) = &self.worker {
+                let stopping = w.cancel.load(Ordering::Relaxed);
+                if ui
+                    .add_enabled(
+                        !stopping,
+                        egui::Button::new(RichText::new(format!("{}  {}", icons::PAUSE, if stopping { "Stopping…" } else { "Stop" })).strong())
+                            .min_size(vec2(ui.available_width(), 30.0)),
+                    )
+                    .clicked()
+                {
+                    w.cancel.store(true, Ordering::Relaxed);
+                }
+                let elapsed = w.started.elapsed();
+                if let Some((done, total)) = self.progress {
+                    let f = done as f32 / total.max(1) as f32;
+                    ui.add(egui::ProgressBar::new(f).text(format!("Frame {done} / {total}")));
+                    if done > 0 {
+                        let left = elapsed.as_secs_f64() / done as f64 * (total - done) as f64;
+                        ui.label(
+                            RichText::new(format!("{} elapsed, about {} left", format_duration(elapsed), format_duration(Duration::from_secs_f64(left))))
+                                .small()
+                                .color(theme::TEXT_MUTED),
+                        );
+                    }
+                }
+            } else if ui
                 .add_enabled(
-                    !stopping,
-                    egui::Button::new(RichText::new(format!("{}  {}", icons::PAUSE, if stopping { "Stopping…" } else { "Stop" })).strong())
+                    !self.movie.parts.is_empty() && self.output.is_some() && (ffmpeg || !needs_ffmpeg),
+                    egui::Button::new(RichText::new(format!("{}  Render movie", icons::PLAY)).strong())
+                        .fill(theme::ACCENT_DIM)
                         .min_size(vec2(ui.available_width(), 30.0)),
                 )
                 .clicked()
             {
-                w.cancel.store(true, Ordering::Relaxed);
+                self.start(if self.on_gpu { gpu } else { None });
             }
-            let elapsed = w.started.elapsed();
-            if let Some((done, total)) = self.progress {
-                let f = done as f32 / total.max(1) as f32;
-                ui.add(egui::ProgressBar::new(f).text(format!("Frame {done} / {total}")));
-                if done > 0 {
-                    let left = elapsed.as_secs_f64() / done as f64 * (total - done) as f64;
-                    ui.label(
-                        RichText::new(format!("{} elapsed, about {} left", format_duration(elapsed), format_duration(Duration::from_secs_f64(left))))
-                            .small()
-                            .color(theme::TEXT_MUTED),
-                    );
-                }
+            if self.worker.is_none()
+                && ui
+                    .add_enabled(!self.movie.parts.is_empty(), egui::Button::new("Save as flames…").min_size(vec2(ui.available_width(), 24.0)))
+                    .on_hover_text("One flame file per frame (name00001.flame, …) instead of images, e.g. to render them elsewhere")
+                    .clicked()
+            {
+                self.start_flames();
             }
-        } else if ui
-            .add_enabled(
-                !self.movie.parts.is_empty() && self.output.is_some() && (ffmpeg || !needs_ffmpeg),
-                egui::Button::new(RichText::new(format!("{}  Render movie", icons::PLAY)).strong())
-                    .fill(theme::ACCENT_DIM)
-                    .min_size(vec2(ui.available_width(), 30.0)),
-            )
-            .clicked()
-        {
-            self.start(if self.on_gpu { gpu } else { None });
-        }
-        if self.worker.is_none()
-            && ui
-                .add_enabled(!self.movie.parts.is_empty(), egui::Button::new("Save as flames…").min_size(vec2(ui.available_width(), 24.0)))
-                .on_hover_text("One flame file per frame (name00001.flame, …) instead of images, e.g. to render them elsewhere")
-                .clicked()
-        {
-            self.start_flames();
         }
         if let Some(s) = &self.status {
             ui.add_space(6.0);

@@ -65,21 +65,74 @@ pub fn label(ui: &mut Ui, text: &str) {
     ui.label(egui::RichText::new(text).color(theme::TEXT_MUTED));
 }
 
-/// A section heading with a reset button on the right; true when the button was clicked.
-pub fn section_reset(ui: &mut Ui, text: &str) -> bool {
-    let mut clicked = false;
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(text.to_uppercase()).size(theme::fs(10.5)).color(theme::TEXT_MUTED).strong());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            clicked = ui
-                .add(egui::Button::new(egui::RichText::new(crate::icons::REFRESH).size(theme::fs(11.0))).small().frame(false))
-                .on_hover_text(format!("Reset {} to the defaults", text.to_lowercase()))
-                .clicked();
-        });
-    });
-    ui.add_space(2.0);
-    clicked
+/// A section header: open or closed, and whether its reset button was clicked.
+pub struct Section {
+    pub open: bool,
+    pub reset: bool,
+}
+
+/// Keys of the closed sections (kept in the preferences, see [`set_closed_sections`]).
+static CLOSED: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// Sets the closed sections (from the preferences, at start).
+pub fn set_closed_sections(keys: &[String]) {
+    if let Ok(mut c) = CLOSED.lock() {
+        *c = keys.iter().cloned().collect();
+    }
+}
+
+/// The closed sections (to keep in the preferences).
+pub fn closed_sections() -> Vec<String> {
+    CLOSED.lock().map(|c| c.iter().cloned().collect()).unwrap_or_default()
+}
+
+/// Section header: a full-width bar with a bold title; a click opens or closes the section,
+/// with an optional reset button at its right end. The caller draws the content only when
+/// `open`.
+pub fn section(ui: &mut Ui, text: &str, reset: bool) -> Section {
+    let id = ui.id().with(("section", text));
+    let key = format!("{:016x}", id.value());
+    let mut open = CLOSED.lock().map(|c| !c.contains(&key)).unwrap_or(true);
+    ui.add_space(10.0);
+    let font = egui::FontId::proportional(theme::fs(13.5));
+    let h = ui.fonts_mut(|f| f.row_height(&font)) + 10.0;
+    let (rect, bar) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+    let reset_rect = Rect::from_min_max(pos2(rect.right() - h, rect.top()), rect.max);
+    let reset_r = (reset && open).then(|| ui.interact(reset_rect, id.with("reset"), Sense::click()));
+    let on_reset = reset_r.as_ref().is_some_and(|r| r.hovered());
+    let bar = bar.on_hover_text(if open { "Click to close this section" } else { "Click to open this section" });
+    if bar.clicked() && !reset_r.as_ref().is_some_and(|r| r.clicked()) {
+        open = !open;
+        if let Ok(mut c) = CLOSED.lock() {
+            if open {
+                c.remove(&key);
+            } else {
+                c.insert(key.clone());
+            }
+        }
+    }
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let fill = if bar.hovered() && !on_reset { theme::SURFACE_HOVER } else { theme::SURFACE };
+        p.rect_filled(rect, CornerRadius::same(4), fill);
+        p.rect_filled(Rect::from_min_size(rect.min, vec2(3.0, h)), CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, theme::ACCENT);
+        let arrow = if open { crate::icons::CARET_DOWN } else { crate::icons::CARET_RIGHT };
+        p.text(pos2(rect.left() + 10.0, rect.center().y), egui::Align2::LEFT_CENTER, arrow, egui::FontId::proportional(theme::fs(12.0)), theme::TEXT_MUTED);
+        bold_text(p, pos2(rect.left() + 10.0 + theme::fs(18.0), rect.center().y), text, font, theme::TEXT);
+        if let Some(r) = &reset_r {
+            let c = if r.hovered() { theme::TEXT } else { theme::TEXT_MUTED };
+            p.text(reset_rect.center(), egui::Align2::CENTER_CENTER, crate::icons::REFRESH, egui::FontId::proportional(theme::fs(12.0)), c);
+        }
+    }
+    let clicked = reset_r.is_some_and(|r| r.on_hover_text(format!("Reset {} to the defaults", text.to_lowercase())).clicked());
+    ui.add_space(4.0);
+    Section { open, reset: clicked }
+}
+
+/// Text drawn twice, a fraction of a pixel apart: bold without a bold font.
+fn bold_text(p: &egui::Painter, pos: egui::Pos2, text: &str, font: egui::FontId, color: Color32) {
+    p.text(pos, egui::Align2::LEFT_CENTER, text, font.clone(), color);
+    p.text(pos + vec2(0.7, 0.0), egui::Align2::LEFT_CENTER, text, font, color);
 }
 
 /// Labeled slider row inside a [`grid`]. Values outside the range can still be typed in; a

@@ -17,7 +17,8 @@ title shows the name of the open file; a dot (•) after the name means there ar
 changes.
 
 A **double-click on a slider** (its track, handle or number) sets it back to its default value;
-the reset buttons next to the section titles reset a whole section.
+the reset buttons next to the section titles reset a whole section. A click on a section's
+title bar closes or opens the section; the closed sections are kept for the next start.
 
 ## The top bar
 
