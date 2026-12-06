@@ -25,12 +25,14 @@
 //! afterwards, so filters and density estimation see their neighbours and the tiles fit
 //! together without seams. Quality refers to the full image: each tile gets as many samples
 //! as a single render of the whole image would need. Finished tiles are kept as files until
-//! the merge, so a cancelled quilt continues where it stopped.
+//! the merge, so a cancelled quilt continues where it stopped. The image effects are applied
+//! while merging ([`rwf_core::render::banded_effects`]); the denoiser is not used.
 
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use rwf_core::Flame;
+use rwf_core::render::banded_effects::{BandedEffects, FIELD_PIXELS};
 
 use crate::batch::MAX_SIZE;
 use crate::{GpuRenderer, Tile};
@@ -68,7 +70,7 @@ pub enum QuiltEvent<'a> {
     Progress { tile: usize, tiles: usize, fraction: f32 },
     /// A tile is finished, or `reused` from an earlier run: its pixels, RGBA8.
     TileDone { rect: TileRect, rgba: &'a [u8], reused: bool },
-    /// All tiles are done, the PNG is being written.
+    /// All tiles are done, the image effects are applied and the PNG is written.
     Merging,
 }
 
@@ -143,11 +145,15 @@ impl QuiltJob {
     }
 }
 
-/// Hash of the flame file text (tiles of an edited flame must not be reused).
+/// Hash of the flame file text (tiles of an edited flame must not be reused). The image
+/// effects and the denoiser settings are left out: tiles are stored without them.
 fn flame_hash(flame: &Flame) -> u64 {
     use std::hash::{Hash, Hasher};
+    let mut flame = flame.clone();
+    flame.effects = Default::default();
+    flame.ai_post_denoiser = Default::default();
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    rwf_core::io::write_flame(flame).hash(&mut h);
+    rwf_core::io::write_flame(&flame).hash(&mut h);
     h.finish()
 }
 
@@ -177,8 +183,9 @@ pub fn render_quilt(r: &mut GpuRenderer, job: &QuiltJob, on: &mut dyn FnMut(Quil
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let tiles = job.tiles();
     let mut flame = job.flame.clone();
-    // The denoiser and the image effects work on whole images; tiles would get visible seams.
-    // The tile renders are not post-processed anyway; tiles are read with `read_image`.
+    // The denoiser works on whole images; tiles would get visible seams. The tile renders are
+    // not post-processed anyway (tiles are read with `read_image`); the image effects are
+    // applied while merging.
     flame.ai_post_denoiser = Default::default();
     r.set_with_alpha(flame.bg_transparency);
     r.set_zbuffer(false);
@@ -232,27 +239,60 @@ pub fn render_quilt(r: &mut GpuRenderer, job: &QuiltJob, on: &mut dyn FnMut(Quil
     Ok(job.output.clone())
 }
 
-/// Streams the tiles into one PNG, one row of tiles in memory at a time.
+/// The rows of tile row `row` as full-width RGBA rows: first image row and pixels.
+fn load_row(job: &QuiltJob, tiles: &[TileRect], row: u32) -> Result<(usize, Vec<u8>), String> {
+    let row_tiles: Vec<&TileRect> = tiles.iter().filter(|t| t.row == row).collect();
+    let Some(first) = row_tiles.first() else { return Ok((0, Vec::new())) };
+    let images = row_tiles.iter().map(|t| read_png(&job.tile_path(t))).collect::<Result<Vec<_>, _>>()?;
+    let mut out = Vec::with_capacity(job.width as usize * first.h as usize * 4);
+    for y in 0..first.h as usize {
+        for (t, (w, h, rgba)) in row_tiles.iter().zip(&images) {
+            if (*w, *h) != (t.w, t.h) {
+                return Err(format!("{}: unexpected tile size", job.tile_path(t).display()));
+            }
+            let start = y * t.w as usize * 4;
+            out.extend_from_slice(&rgba[start..start + t.w as usize * 4]);
+        }
+    }
+    Ok((first.y as usize, out))
+}
+
+/// Streams the tiles into one PNG, one or two rows of tiles in memory at a time, and applies
+/// the image effects on the way (after the passes over all tiles they need).
 fn merge(job: &QuiltJob, tiles: &[TileRect]) -> Result<(), String> {
+    let rows = job.rows.max(1).min(job.height);
+    let mut fx = BandedEffects::new(&job.flame.effects, job.width, job.height, FIELD_PIXELS);
+    if let Some(fx) = &mut fx {
+        for pass in fx.passes() {
+            for row in 0..rows {
+                let (y0, rgba) = load_row(job, tiles, row)?;
+                fx.add_rows(pass, y0, &rgba);
+            }
+            fx.end_pass(pass);
+        }
+    }
+    let line = job.width as usize * 4;
+    let margin = fx.as_ref().map_or(0, |f| f.margin()) * line;
     let file = std::fs::File::create(&job.output).map_err(|e| format!("{}: {e}", job.output.display()))?;
     let mut enc = png::Encoder::new(BufWriter::new(file), job.width, job.height);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     let mut writer = enc.write_header().map_err(|e| e.to_string())?;
     let mut stream = writer.stream_writer().map_err(|e| e.to_string())?;
-    for row in 0..job.rows.max(1) {
-        let row_tiles: Vec<&TileRect> = tiles.iter().filter(|t| t.row == row).collect();
-        if row_tiles.is_empty() {
-            continue;
+    let mut current = load_row(job, tiles, 0)?;
+    // The unchanged rows right above the current tile row (texture blur overlap).
+    let mut above: Vec<u8> = Vec::new();
+    for row in 0..rows {
+        let next = if row + 1 < rows { Some(load_row(job, tiles, row + 1)?) } else { None };
+        let (y0, mut rgba) = current;
+        if let Some(fx) = &fx {
+            let below = next.as_ref().map_or(&[][..], |(_, n)| &n[..margin.min(n.len())]);
+            let tail = rgba[rgba.len() - margin.min(rgba.len())..].to_vec();
+            fx.apply_rows(&above, &mut rgba, below, y0);
+            above = tail;
         }
-        let images = row_tiles.iter().map(|t| read_png(&job.tile_path(t))).collect::<Result<Vec<_>, _>>()?;
-        for y in 0..row_tiles[0].h as usize {
-            for (t, (w, _, rgba)) in row_tiles.iter().zip(&images) {
-                debug_assert_eq!(*w, t.w);
-                let start = y * t.w as usize * 4;
-                stream.write_all(&rgba[start..start + t.w as usize * 4]).map_err(|e| e.to_string())?;
-            }
-        }
+        stream.write_all(&rgba).map_err(|e| e.to_string())?;
+        current = next.unwrap_or_default();
     }
     stream.finish().map_err(|e| e.to_string())?;
     Ok(())

@@ -50,7 +50,7 @@ fn curve_color(i: usize) -> Color32 {
 pub fn tab(ui: &mut Ui, fx: &mut ImageEffects, st: &mut EffectsState) {
     ui.label(
         RichText::new(
-            "Photo-style adjustments of the finished image, after the denoiser. They show in the canvas and in saved images, videos and batch renders (not in HDR files and quilts); transparency stays as it is.",
+            "Photo-style adjustments of the finished image, after the denoiser. They show in the canvas and in saved images, videos, batch renders and quilts (not in HDR files); transparency stays as it is.",
         )
         .small()
         .color(theme::TEXT_MUTED),

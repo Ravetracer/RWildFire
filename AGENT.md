@@ -30,7 +30,7 @@ maintenance, fixes, new features and releases. User-facing documentation is the 
 
 | Path | Content |
 |------|---------|
-| `crates/rwf-core` | Flame model (`model.rs`), `.flame` IO (`io/`), 1014 variations (`variations/`), CPU renderer (`render/`), tone mapping, DE, filters, denoiser glue (`render/denoise.rs`, `render/oidn.rs`), image effects (`render/effects.rs`, `render/post.rs`), random generators and mutations (`random/`), animation (`animation.rs`), movie maker, dance, mesh generator, solid rendering, weighting fields, formulas, resources |
+| `crates/rwf-core` | Flame model (`model.rs`), `.flame` IO (`io/`), 1014 variations (`variations/`), CPU renderer (`render/`), tone mapping, DE, filters, denoiser glue (`render/denoise.rs`, `render/oidn.rs`), image effects (`render/effects.rs`, `render/post.rs`; `render/banded_effects.rs` for quilts), random generators and mutations (`random/`), animation (`animation.rs`), movie maker, dance, mesh generator, solid rendering, weighting fields, formulas, resources |
 | `crates/rwf-gpu` | wgpu renderer: per-flame generated WGSL (`codegen.rs`), `renderer.rs`, `tonemap.wgsl`, `solid.wgsl`, `effects.wgsl` (preview effects), batch, quilt, movie, dance, stereo, sub-flames, render state |
 | `crates/rwf-script` | Lua 5.4 scripting (mlua, vendored): `api.rs`, header/params in `lib.rs`, `API.md` (reference, also shown in the app and the manual), example scripts in `scripts/` |
 | `crates/rwf-app` | egui/eframe editor. `app.rs` (top level, actions), `doc.rs` (document, undo, multi-flame save), `canvas.rs`, `ui/` (transforms panel, inspector tabs, widgets, top bar), workspaces (`render_view`, `batch_view`, `quilt_view`, `movie_view`, `dance_view`, `mesh_view`, `browser`), `explorer.rs`, `mutagen.rs`, `script_view.rs`, `prefs.rs`/`settings.rs`, `help.rs`, `build.rs` (Windows exe icon) |
@@ -160,6 +160,10 @@ java -cp "<out>:lib/*:resources" org.jwildfire.cli.FlameRenderer -f x.flame -w W
 - Final images (export, batch, movie, dance, CLI) go through `render::post::process`: the
   denoiser, then the image effects (CPU reference). The GPU effects pass (`rwf-gpu`
   `effects.rs`) only feeds the live preview and must compute the same (`tests/effects.rs`).
+- Quilts apply the effects while merging (`render::banded_effects::BandedEffects`: passes over
+  all tile rows for the downscaled dark channel and luminance, then `apply_rows` per tile row
+  with the texture overlap from the neighboring rows). A new effect needs its place there too
+  (`tests` compare it with `effects::apply` on the whole image).
 - OIDN is loaded at runtime by `rtc_common::oidn` (`render/oidn.rs` is a thin wrapper with
   `RWF_OIDN_DIR` and the source `oidn/` folder), searched in `RWF_OIDN_DIR`, next to the exe
   (`lib/` on Linux), the package folders, `./oidn`, then the system.

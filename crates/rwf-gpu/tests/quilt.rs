@@ -19,6 +19,7 @@
 
 use rwf_core::model::BgColorType;
 use rwf_core::random::{Generator, generate};
+use rwf_core::render::effects::{self, ImageEffects};
 use rwf_core::rng::Rng;
 use rwf_gpu::quilt::{QuiltEvent, QuiltJob, render_quilt};
 use rwf_gpu::{GpuContext, GpuRenderer};
@@ -32,23 +33,45 @@ fn read_png(path: &std::path::Path) -> Vec<u8> {
     buf
 }
 
+fn test_flame() -> rwf_core::Flame {
+    let mut flame = generate(Generator::Classic, &mut Rng::new(21));
+    flame.bg_transparency = false;
+    flame.background.kind = BgColorType::Gradient2x2;
+    (flame.background.ul, flame.background.ur, flame.background.ll, flame.background.lr) = ([200, 0, 0], [0, 200, 0], [0, 0, 200], [200, 200, 0]);
+    flame.de_radius = 0.6;
+    flame
+}
+
 #[test]
 fn quilt_matches_a_single_render() {
     let Ok(ctx) = GpuContext::new_headless() else {
         eprintln!("no GPU, skipped");
         return;
     };
-    let mut flame = generate(Generator::Classic, &mut Rng::new(21));
-    flame.bg_transparency = false;
-    flame.background.kind = BgColorType::Gradient2x2;
-    (flame.background.ul, flame.background.ur, flame.background.ll, flame.background.lr) = ([200, 0, 0], [0, 200, 0], [0, 0, 200], [200, 200, 0]);
-    flame.de_radius = 0.6;
+    compare_with_a_single_render(ctx, test_flame(), "plain");
+}
+
+#[test]
+fn quilt_applies_the_image_effects() {
+    let Ok(ctx) = GpuContext::new_headless() else {
+        eprintln!("no GPU, skipped");
+        return;
+    };
+    let mut flame = test_flame();
+    flame.effects =
+        ImageEffects { exposure: 0.5, shadows: 0.4, texture: 0.6, clarity: 0.5, dehaze: 0.3, vignette: -0.6, grain: 0.2, ..Default::default() };
+    compare_with_a_single_render(ctx, flame, "effects");
+}
+
+/// Renders `flame` once whole and once as a 3 × 2 quilt; brightness and seams must match.
+fn compare_with_a_single_render(ctx: GpuContext, flame: rwf_core::Flame, name: &str) {
     let (w, h, q) = (480u32, 300u32, 400.0);
 
     let mut r = GpuRenderer::new(ctx);
-    let full = r.render_frame(&flame, 0.0, w, h, q).unwrap();
+    let mut full = r.render_frame(&flame, 0.0, w, h, q).unwrap();
+    effects::apply(&flame.effects, &mut full, w, h);
 
-    let dir = std::env::temp_dir().join(format!("rwf-quilt-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rwf-quilt-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let job = QuiltJob { flame: flame.clone(), width: w, height: h, cols: 3, rows: 2, quality: q, output: dir.join("q.png") };
     let mut done = 0;
@@ -76,17 +99,24 @@ fn quilt_matches_a_single_render() {
     // Mean absolute difference per column / row: the seams must not stand out.
     let col_diff = |x: u32| (0..h).map(|y| (0..3).map(|c| (px(&full, x, y, c) - px(&quilt, x, y, c)).abs()).sum::<f64>()).sum::<f64>() / h as f64;
     let row_diff = |y: u32| (0..w).map(|x| (0..3).map(|c| (px(&full, x, y, c) - px(&quilt, x, y, c)).abs()).sum::<f64>()).sum::<f64>() / w as f64;
-    let avg_col = (0..w).map(col_diff).sum::<f64>() / w as f64;
-    let avg_row = (0..h).map(row_diff).sum::<f64>() / h as f64;
-    eprintln!("mean {mf:.2} / {mq:.2}, average column difference {avg_col:.2}");
+    // A seam stands out from the columns / rows next to it (the noise of two renders differs
+    // more in busy parts of the image, so a global average is no measure).
+    let near = |f: &dyn Fn(u32) -> f64, v: u32, len: u32| {
+        let around: Vec<f64> =
+            [v.wrapping_sub(5), v.wrapping_sub(4), v.wrapping_sub(3), v + 3, v + 4, v + 5].into_iter().filter(|u| *u < len).map(f).collect();
+        around.iter().sum::<f64>() / around.len() as f64
+    };
+    eprintln!("{name}: mean {mf:.2} / {mq:.2}");
     for t in job.tiles().iter().filter(|t| t.x > 0) {
         for x in [t.x - 1, t.x] {
-            assert!(col_diff(x) < avg_col * 2.0 + 1.0, "seam at x = {x}: {} vs {avg_col}", col_diff(x));
+            let local = near(&col_diff, x, w);
+            assert!(col_diff(x) < local * 1.5 + 1.0, "{name}: seam at x = {x}: {} vs {local}", col_diff(x));
         }
     }
     for t in job.tiles().iter().filter(|t| t.y > 0) {
         for y in [t.y - 1, t.y] {
-            assert!(row_diff(y) < avg_row * 2.0 + 1.0, "seam at y = {y}: {} vs {avg_row}", row_diff(y));
+            let local = near(&row_diff, y, h);
+            assert!(row_diff(y) < local * 1.5 + 1.0, "{name}: seam at y = {y}: {} vs {local}", row_diff(y));
         }
     }
 }

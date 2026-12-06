@@ -281,10 +281,10 @@ pub struct Prepared {
 }
 
 /// Blur strengths (Gaussian sigma) as fractions of the image height.
-const SIGMA_HAZE: f64 = 0.04;
-const SIGMA_TONES: f64 = 0.025;
-const SIGMA_TEXTURE: f64 = 0.0015;
-const SIGMA_CLARITY: f64 = 0.012;
+pub(crate) const SIGMA_HAZE: f64 = 0.04;
+pub(crate) const SIGMA_TONES: f64 = 0.025;
+pub(crate) const SIGMA_TEXTURE: f64 = 0.0015;
+pub(crate) const SIGMA_CLARITY: f64 = 0.012;
 
 impl Prepared {
     pub fn new(fx: &ImageEffects, width: u32, height: u32) -> Self {
@@ -417,7 +417,7 @@ pub fn blur(src: &[f32], w: usize, h: usize, radii: [u32; 3]) -> Vec<f32> {
 }
 
 #[inline]
-fn lum(c: [f32; 3]) -> f32 {
+pub(crate) fn lum(c: [f32; 3]) -> f32 {
     0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
 }
 

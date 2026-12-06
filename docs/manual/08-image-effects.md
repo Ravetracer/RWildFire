@@ -9,9 +9,10 @@ flame.
 ![The Effects tab](images/insp-effects.png){: .half}
 
 The effects show in the canvas (also with **Denoised**), in the render workspace and in every
-saved image, video, batch, movie and dance render. They are not applied to HDR files (saved as
-rendered, like the denoiser) and to quilts (they work on the whole image; tiles would get
-seams). Transparency stays as it is: the effects change the colors, not the alpha channel.
+saved image, video, batch, movie, dance and quilt render. They are not applied to HDR files
+(saved as rendered, like the denoiser). Quilts get them while their tiles are merged (see
+Render workspace › Quilt renderer). Transparency stays as it is: the
+effects change the colors, not the alpha channel.
 
 Blur sizes and the grain scale with the image height, so the small canvas preview looks like
 the full size render. The line at the top says whether any effect is set; **Reset all** sets

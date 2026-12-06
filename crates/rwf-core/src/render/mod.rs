@@ -21,6 +21,7 @@
 
 pub mod analysis;
 pub mod background;
+pub mod banded_effects;
 pub mod cpu;
 pub mod de;
 pub mod denoise;

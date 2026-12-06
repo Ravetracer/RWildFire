@@ -127,8 +127,15 @@ image with the same framing, and stitches them seamlessly into one PNG.
 The finished tiles are kept in a folder next to the output (`<output>.quilt-tiles`). If you stop
 and later start the same quilt again (same flame, size, grid and quality), the finished tiles
 are reused and only the rest is rendered. The preview shows the tiles as they finish; the
-progress shows the tiles done, elapsed and remaining time. The denoiser and the image effects
-are not applied to quilts: they work on the whole image, and tiles would get seams.
+progress shows the tiles done, elapsed and remaining time. The denoiser is not applied to
+quilts: it works on the whole image, and tiles would get seams.
+
+The image effects are applied while the tiles are merged, so the preview shows the tiles
+without them. Vignette and grain use each pixel's place in the whole image. The wide blurs of
+dehaze, highlights/shadows and clarity are computed on a smaller copy of the whole quilt and
+look the same as in a normal render; texture works on the full-size tiles with an overlap to
+their neighbors. The tiles are stored without effects, so changing only the effects reuses
+the finished tiles and just merges again.
 
 ## Movie maker
 

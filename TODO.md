@@ -7,15 +7,18 @@ dehaze, tone curves, vignette, grain), stored as `effects_*` flame attributes.
 `rwf_core::render::effects` is the reference (saved images, after the denoiser, via
 `render::post::process`); `rwf-gpu` `effects.wgsl` computes the same for the live preview
 (parity test: at most 1/255 apart). Dehaze is a simplified dark channel prior (blurred dark
-channel, no airlight estimation). Not applied to HDR files and quilts.
+channel, no airlight estimation). Not applied to HDR files.
 
-Open:
+Also done:
 
-- Check that JWildfire ignores the `effects_*` and `post_denoiser_*` attributes (the Java
-  source was not available when this was written; other RWildFire-only attributes such as
-  `gradient_curves` already rely on it).
-- Effects in the quilt renderer: per-pixel effects could run per tile, blurs need the whole
-  image or overlapping tiles.
+- JWildfire ignores the `effects_*` and `post_denoiser_*` attributes: its flame reader
+  (`AbstractFlameReader.parseFlameAttributes`) asks for known names only, the generic loop
+  over all attributes runs on `<xform>` elements (variations), and the values hold no quotes.
+- Effects in the quilt renderer (`render::banded_effects`, applied while merging): per-pixel
+  effects with full-image coordinates; dark channel, tone mask and clarity blurred on a copy of
+  the whole quilt downscaled to at most 2048² pixels (bilinear read-back; identical up to
+  rounding when no downscaling is needed); texture blurred at full size per tile row with an
+  overlap. Tiles are stored without effects and their cache key ignores effects and denoiser.
 
 ## Sharper lines after the OIDN denoiser
 
