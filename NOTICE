@@ -11,6 +11,10 @@ JWildfire is licensed under the GNU Lesser General Public License,
 version 2.1 or (at your option) any later version. RWildFire makes use
 of that option and is distributed under version 3 of the license.
 
+The OIDN loader and the UI theme come from rtc-common
+(https://github.com/Ravetracer/rtc-common, same author, LGPL 2.1 or later), shared with RFract
+and RMandelbulb3D.
+
 This program is free software: you can redistribute it and/or modify it
 under the terms of the GNU Lesser General Public License as published by
 the Free Software Foundation, either version 3 of the License, or (at

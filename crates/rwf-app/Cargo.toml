@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 eframe = { version = "0.36.2", default-features = false, features = ["wgpu", "default_fonts", "x11", "wayland"] }
 egui = "0.36.2"
+rtc-common = { git = "https://github.com/Ravetracer/rtc-common", tag = "v0.1.0", features = ["theme"] }
 egui-phosphor = "0.14.0"
 egui-wgpu = "0.36.2"
 rwf-core = { version = "1.5.2", path = "../rwf-core" }

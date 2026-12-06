@@ -2621,6 +2621,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtc-common"
+version = "0.1.0"
+source = "git+https://github.com/Ravetracer/rtc-common?tag=v0.1.0#05142e0f53ef0e8390fd616f1b87eccc31bb6d5f"
+dependencies = [
+ "egui",
+ "libloading",
+ "serde",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2684,6 +2694,7 @@ dependencies = [
  "egui-wgpu",
  "png",
  "rfd",
+ "rtc-common",
  "rwf-core",
  "rwf-gpu",
  "rwf-script",
@@ -2707,11 +2718,11 @@ dependencies = [
  "ab_glyph",
  "flate2",
  "image",
- "libloading",
  "naga",
  "png",
  "rayon",
  "resvg",
+ "rtc-common",
  "symphonia",
  "thiserror 2.0.21",
 ]

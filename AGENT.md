@@ -48,6 +48,12 @@ RAYON_NUM_THREADS=8 cargo test -j 8 --workspace -- --test-threads=8
 cargo clippy -j 8 -p rwf-app --no-deps -- -A clippy::approx_constant -A clippy::eq_op
 ```
 
+- Shared code (OIDN loader, theme) lives in `rtc-common` (`../rtc-common`,
+  github.com/Ravetracer/rtc-common), pinned by git tag in the crates' Cargo.toml; `theme.rs`
+  re-exports it with the orange accent. Changing it: see its `AGENT.md` (tag a new version,
+  raise the tag here; a temporary `[patch]` with the local path for work across both repos,
+  never committed).
+
 - The owner's machine has no ALSA headers (`libasound2-dev`) and system packages cannot be
   installed there, so `rwf-app` does not build with the host cargo (`rwf-core`, `rwf-gpu`,
   `rwf-cli` do). Build it in Docker instead: `tools/dcargo.sh build -p rwf-app -p rwf-cli` (any
@@ -154,8 +160,9 @@ java -cp "<out>:lib/*:resources" org.jwildfire.cli.FlameRenderer -f x.flame -w W
 - Final images (export, batch, movie, dance, CLI) go through `render::post::process`: the
   denoiser, then the image effects (CPU reference). The GPU effects pass (`rwf-gpu`
   `effects.rs`) only feeds the live preview and must compute the same (`tests/effects.rs`).
-- OIDN is loaded at runtime (`libloading`), searched in `RWF_OIDN_DIR`, next to the exe
-  (`lib/` on Linux), `./oidn`, then the system.
+- OIDN is loaded at runtime by `rtc_common::oidn` (`render/oidn.rs` is a thin wrapper with
+  `RWF_OIDN_DIR` and the source `oidn/` folder), searched in `RWF_OIDN_DIR`, next to the exe
+  (`lib/` on Linux), the package folders, `./oidn`, then the system.
 - `GpuRenderer::render_frame` twice with the same flame keeps accumulating: call
   `reset_accumulation` in between.
 - Documents: `Document.source = (path, index)` tracks which flame of a file the editor flame is;
