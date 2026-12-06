@@ -2685,7 +2685,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rwf-app"
-version = "1.5.2"
+version = "1.6.0"
 dependencies = [
  "cpal",
  "eframe",
@@ -2703,7 +2703,7 @@ dependencies = [
 
 [[package]]
 name = "rwf-cli"
-version = "1.5.2"
+version = "1.6.0"
 dependencies = [
  "png",
  "rwf-core",
@@ -2713,7 +2713,7 @@ dependencies = [
 
 [[package]]
 name = "rwf-core"
-version = "1.5.2"
+version = "1.6.0"
 dependencies = [
  "ab_glyph",
  "flate2",
@@ -2729,7 +2729,7 @@ dependencies = [
 
 [[package]]
 name = "rwf-gpu"
-version = "1.5.2"
+version = "1.6.0"
 dependencies = [
  "bytemuck",
  "flate2",
@@ -2742,7 +2742,7 @@ dependencies = [
 
 [[package]]
 name = "rwf-script"
-version = "1.5.2"
+version = "1.6.0"
 dependencies = [
  "mlua",
  "rwf-core",
